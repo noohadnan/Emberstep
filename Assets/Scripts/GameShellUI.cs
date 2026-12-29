@@ -205,20 +205,16 @@ namespace Emberstep
             return dirs[idx];
         }
 
-        public static (string name, string subtitle) GetDistrict(Vector3 pos)
+        public static (string name, string subtitle) GetDistrict(Vector3 pos) => TownLife.WardAt(pos) switch
         {
-            float x = pos.x, z = pos.z;
-            float r = Mathf.Sqrt(x * x + z * z);
-            if (r < 17f) return ("CRIMSON PLAZA", "CENTRAL DUEL COURT");
-            if (x < -17f && Mathf.Abs(z) < 25f) return ("MAPLE GRAND BAZAAR", "WEST MARKET QUARTER");
-            if (z > 17f && Mathf.Abs(x) < 28f) return ("GRAND SHRINE TERRACE", "NORTH PAGODA PRECINCT");
-            if (x > 17f && Mathf.Abs(z) < 24f) return ("MARTIAL DOJO QUARTER", "EAST GARRISON & FORGE");
-            if (z < -17f && Mathf.Abs(x) < 26f) return ("TEAHOUSE GARDENS", "SOUTH PROMENADE");
-            if (x < 0f && z >= 0f) return ("OLD TOWN — NW LANES", "RESIDENTIAL QUARTER");
-            if (x >= 0f && z >= 0f) return ("OLD TOWN — NE LANES", "RESIDENTIAL QUARTER");
-            if (x < 0f && z < 0f) return ("OLD TOWN — SW LANES", "RESIDENTIAL QUARTER");
-            return ("OLD TOWN — SE LANES", "RESIDENTIAL QUARTER");
-        }
+            "plaza" => ("CRIMSON PLAZA", "CENTRAL DUEL COURT"),
+            "market" => ("MAPLE GRAND BAZAAR", "WEST MARKET QUARTER"),
+            "craft" => ("MARTIAL DOJO QUARTER", "EAST GARRISON & FORGE"),
+            "shrine" => ("GRAND SHRINE TERRACE", "NORTH PAGODA PRECINCT"),
+            "canal" => ("CANAL QUARTER", "BRIDGES & WATERFRONT"),
+            "garden" => ("TEAHOUSE GARDENS", "SOUTH PROMENADE"),
+            _ => ("OLD TOWN LANES", "RESIDENTIAL QUARTER")
+        };
 
         static void Slide(Image bar, float target) => bar.fillAmount = Mathf.Lerp(bar.fillAmount, target, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
 
