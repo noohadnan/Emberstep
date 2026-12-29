@@ -32,6 +32,14 @@ namespace Emberstep
         Button _pauseButton;
         SafeAreaFitter _safeAreaFitter;
 
+        Image _healthFill, _guardFill, _emberFill, _foeHealthFill, _foeGuardFill;
+        TextMeshProUGUI _flaskText, _artText, _foeName, _callout;
+        GameObject _foeBar;
+        readonly Image[] _weaponSlots = new Image[Armory.All.Length];
+        SpriteRenderer _lockMark;
+        float _calloutUntil;
+        Color _calloutColor;
+
         float _displayedBarFill;
         float _targetBarFill;
         Coroutine _fadeRoutine;
@@ -59,6 +67,7 @@ namespace Emberstep
                 GameLoop.Instance.StateChanged += OnStateChanged;
                 GameLoop.Instance.ScoreChanged += OnScoreChanged;
                 GameLoop.Instance.DummyHit += OnDummyHit;
+                GameLoop.Instance.Moment += OnMoment;
                 ApplyStateImmediate(GameLoop.Instance.State);
             }
         }
@@ -70,6 +79,7 @@ namespace Emberstep
                 GameLoop.Instance.StateChanged -= OnStateChanged;
                 GameLoop.Instance.ScoreChanged -= OnScoreChanged;
                 GameLoop.Instance.DummyHit -= OnDummyHit;
+                GameLoop.Instance.Moment -= OnMoment;
             }
             if (Instance == this) Instance = null;
         }
@@ -90,6 +100,71 @@ namespace Emberstep
                 _displayedBarFill = Mathf.Lerp(_displayedBarFill, _targetBarFill, Time.unscaledDeltaTime * 9f);
                 _comboBarFill.fillAmount = _displayedBarFill;
             }
+            RefreshVitals();
+        }
+
+        void RefreshVitals()
+        {
+            var hero = PlayerController3D.Hero;
+            bool live = hero != null && _hudPanel != null && _hudPanel.activeSelf;
+            Transform mark = live ? hero.LockTarget : null;
+            if (_lockMark != null)
+            {
+                _lockMark.enabled = mark != null;
+                var cam = Camera.main;
+                if (mark != null && cam != null)
+                {
+                    _lockMark.transform.position = Vector3.MoveTowards(mark.position + Vector3.up * 1.25f, cam.transform.position, 0.8f);
+                    _lockMark.transform.rotation = cam.transform.rotation * Quaternion.Euler(0f, 0f, 45f);
+                }
+            }
+            if (!live) return;
+
+            Slide(_healthFill, hero.HealthFraction);
+            Slide(_guardFill, hero.GuardFraction);
+            Slide(_emberFill, hero.EmberFraction);
+            _emberFill.color = hero.EmberFraction >= hero.ArtCostFraction ? Palette.SlashHeavyCore : Palette.RoofGoldDark;
+            _flaskText.text = $"FLASKS  {hero.Flasks}";
+            _artText.text = hero.Weapon.ArtName;
+            for (int i = 0; i < _weaponSlots.Length; i++)
+                _weaponSlots[i].color = Armory.All[i] == hero.Weapon ? Palette.RoofRedDark : Palette.WithAlpha(Palette.UiPanelElevated, 0.80f);
+
+            var foe = GameLoop.Instance != null ? GameLoop.Instance.Duelist as Duelist3D : null;
+            if (_foeBar.activeSelf != (foe != null)) _foeBar.SetActive(foe != null);
+            if (foe != null)
+            {
+                _foeName.text = foe.Title;
+                Slide(_foeHealthFill, foe.HealthFraction);
+                Slide(_foeGuardFill, foe.GuardFraction);
+                _foeGuardFill.color = foe.GuardBroken ? Palette.SlashHeavyEdge : Palette.UiAccent;
+            }
+            float left = _calloutUntil - Time.unscaledTime;
+            _callout.color = Palette.WithAlpha(_calloutColor, Mathf.Clamp01(left * 3f));
+            _callout.rectTransform.localScale = Vector3.one * (1f + 0.25f * Mathf.Clamp01((left - 0.75f) * 6f));
+        }
+
+        static void Slide(Image bar, float target) => bar.fillAmount = Mathf.Lerp(bar.fillAmount, target, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
+
+        void OnMoment(CombatMoment moment, Vector3 pos)
+        {
+            switch (moment)
+            {
+                case CombatMoment.Peril: Call("DODGE", Palette.RoofRedLight); break;
+                case CombatMoment.GuardBreak:
+                    var foe = GameLoop.Instance.Duelist;
+                    bool theirs = foe != null && foe.GuardFraction <= 0f;
+                    Call(theirs ? "GUARD BROKEN  ·  HEAVY TO FINISH" : "GUARD BROKEN", Palette.UiAccent);
+                    break;
+                case CombatMoment.HeroFell: Call("YOU FELL", Palette.RoofRedLight, 2.2f); break;
+                case CombatMoment.DuelistFell: Call("DUEL WON", Palette.UiAccent, 2.4f); break;
+            }
+        }
+
+        void Call(string text, Color color, float seconds = 0.9f)
+        {
+            _callout.text = text;
+            _calloutColor = color;
+            _calloutUntil = Time.unscaledTime + seconds;
         }
 
         void OnStateChanged(RunState state)
@@ -134,7 +209,7 @@ namespace Emberstep
             if (GameLoop.Instance == null) return;
             if (_comboText != null) _comboText.text = $"COMBO  x{GameLoop.Instance.ComboCount}";
             if (_damageText != null) _damageText.text = $"DAMAGE  {GameLoop.Instance.TotalDamage}";
-            if (_lastHitText != null) _lastHitText.text = GameLoop.Instance.LastHitDamage > 0 ? $"LAST HIT  {GameLoop.Instance.LastHitDamage}" : "STRIKE THE DUMMY";
+            if (_lastHitText != null) _lastHitText.text = GameLoop.Instance.LastHitDamage > 0 ? $"LAST HIT  {GameLoop.Instance.LastHitDamage}" : "RONIN WAITS BY THE GATE";
             if (GameLoop.Instance.ComboCount == 0) _targetBarFill = 0f;
         }
 
@@ -188,7 +263,7 @@ namespace Emberstep
             titleRect.anchorMin = Vector2.zero; titleRect.anchorMax = Vector2.one;
             titleRect.offsetMin = new Vector2(20, 62); titleRect.offsetMax = new Vector2(-20, -14);
 
-            var subTmp = CreateText("GameSubtitle", scrim.transform, "GREATSWORD COMBAT SANDBOX", 22, FontStyles.Bold, Palette.UiTextSecondary, TextAlignmentOptions.Center);
+            var subTmp = CreateText("GameSubtitle", scrim.transform, "FOUR WEAPONS  ·  ONE DUELIST", 22, FontStyles.Bold, Palette.UiTextSecondary, TextAlignmentOptions.Center);
             subTmp.characterSpacing = 6f;
             var subRect = subTmp.rectTransform;
             subRect.anchorMin = Vector2.zero; subRect.anchorMax = Vector2.one;
@@ -208,8 +283,10 @@ namespace Emberstep
         {
             _hudPanel = CreateRect("HudPanel", parent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
-            // Top-left combat readout card
-            var statsCard = CreateRect("StatsCard", _hudPanel.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(220f, -122f), new Vector2(360f, 132f));
+            BuildVitals(_hudPanel.transform);
+
+            // Combat readout card under the top-right buttons
+            var statsCard = CreateRect("StatsCard", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-166f, -192f), new Vector2(266f, 132f));
             var cardImg = statsCard.AddComponent<Image>();
             cardImg.sprite = SpriteFactory.UiBox;
             cardImg.type = Image.Type.Sliced;
@@ -222,7 +299,7 @@ namespace Emberstep
             _damageText = CreateText("DamageText", statsCard.transform, "DAMAGE  0", 22, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Left);
             SetAnchored(_damageText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -78f), new Vector2(-20f, -48f));
 
-            _lastHitText = CreateText("LastHitText", statsCard.transform, "STRIKE THE DUMMY", 16, FontStyles.Normal, Palette.UiTextSecondary, TextAlignmentOptions.Left);
+            _lastHitText = CreateText("LastHitText", statsCard.transform, "RONIN WAITS BY THE GATE", 16, FontStyles.Normal, Palette.UiTextSecondary, TextAlignmentOptions.Left);
             SetAnchored(_lastHitText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -104f), new Vector2(-20f, -80f));
 
             // Animated combo fill bar
@@ -242,14 +319,14 @@ namespace Emberstep
             _comboBarFill.raycastTarget = false;
 
             // Bottom-center controls legend (never overlaps top-left stats or top-right buttons)
-            var controlsBar = CreateRect("ControlsLegend", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(780f, 40f));
+            var controlsBar = CreateRect("ControlsLegend", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(1500f, 40f));
             var cbImg = controlsBar.AddComponent<Image>();
             cbImg.sprite = SpriteFactory.UiBox;
             cbImg.type = Image.Type.Sliced;
             cbImg.color = Palette.WithAlpha(Palette.UiPanel, 0.78f);
             cbImg.raycastTarget = false;
 
-            var legend = CreateText("LegendText", controlsBar.transform, "WASD MOVE  ·  SPACE JUMP  ·  SHIFT ROLL  ·  J / LMB LIGHT  ·  K / RMB HEAVY", 16, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            var legend = CreateText("LegendText", controlsBar.transform, "WASD MOVE  ·  SPACE JUMP  ·  J / LMB LIGHT  ·  K HEAVY  ·  L / RMB GUARD, TAP TO PARRY  ·  SHIFT DODGE  ·  TAB LOCK ON  ·  F ART  ·  H HEAL  ·  1-4 / Q WEAPON", 16, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
             legend.rectTransform.anchorMin = Vector2.zero; legend.rectTransform.anchorMax = Vector2.one;
             legend.rectTransform.offsetMin = Vector2.zero; legend.rectTransform.offsetMax = Vector2.zero;
 
@@ -272,6 +349,76 @@ namespace Emberstep
 
             // Mobile Touch Controls (hidden on desktop unless ShowTouchControls is toggled)
             BuildTouchControls(_hudPanel.transform);
+        }
+
+        void BuildVitals(Transform parent)
+        {
+            var card = CreatePanel("VitalsCard", parent, new Vector2(0f, 1f), new Vector2(256f, -138f), new Vector2(432f, 164f), Palette.WithAlpha(Palette.UiPanel, 0.86f));
+            _healthFill = CreateBar("Health", card, new Vector2(0f, 58f), new Vector2(396f, 20f), Palette.RoofRedLight);
+            _guardFill = CreateBar("Guard", card, new Vector2(0f, 36f), new Vector2(396f, 10f), Palette.RoofTealLight);
+            _emberFill = CreateBar("Ember", card, new Vector2(-88f, 14f), new Vector2(220f, 14f), Palette.SlashHeavyCore);
+            _artText = CreateText("ArtText", card, "", 15, FontStyles.Bold, Palette.UiTextSecondary, TextAlignmentOptions.Right);
+            Place(_artText.rectTransform, new Vector2(118f, 14f), new Vector2(160f, 22f));
+            _flaskText = CreateText("FlaskText", card, "", 16, FontStyles.Bold, Palette.RoofTealLight, TextAlignmentOptions.Left);
+            Place(_flaskText.rectTransform, new Vector2(-98f, -12f), new Vector2(200f, 22f));
+            for (int i = 0; i < _weaponSlots.Length; i++)
+            {
+                int slot = i;
+                var btn = CreateStyledButton("WeaponSlot" + (i + 1), card, (i + 1) + "  " + Armory.All[i].Name, new Vector2(0.5f, 0.5f), new Vector2(96f, 40f), Palette.UiPanelElevated, Palette.UiTextPrimary);
+                btn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-150f + i * 100f, -50f);
+                var label = btn.GetComponentInChildren<TextMeshProUGUI>();
+                label.fontSize = 12;
+                btn.navigation = new Navigation { mode = Navigation.Mode.None }; // Space must never press a weapon slot
+                btn.onClick.AddListener(() => PlayerController3D.Hero?.SelectWeapon(slot));
+                _weaponSlots[i] = btn.GetComponent<Image>();
+            }
+
+            _foeBar = CreatePanel("DuelistBar", parent, new Vector2(0.5f, 1f), new Vector2(0f, -78f), new Vector2(680f, 78f), Palette.WithAlpha(Palette.UiPanel, 0.80f)).gameObject;
+            _foeName = CreateText("DuelistName", _foeBar.transform, "", 20, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            Place(_foeName.rectTransform, new Vector2(0f, 20f), new Vector2(640f, 26f));
+            _foeHealthFill = CreateBar("DuelistHealth", _foeBar.transform, new Vector2(0f, -6f), new Vector2(640f, 16f), Palette.RoofRedLight);
+            _foeGuardFill = CreateBar("DuelistGuard", _foeBar.transform, new Vector2(0f, -24f), new Vector2(640f, 9f), Palette.UiAccent);
+            _foeBar.SetActive(false);
+
+            _callout = CreateText("Callout", parent, "", 30, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            _callout.characterSpacing = 6f;
+            Place(_callout.rectTransform, new Vector2(0f, 250f), new Vector2(1100f, 60f));
+
+            _lockMark = new GameObject("LockMark").AddComponent<SpriteRenderer>();
+            _lockMark.sprite = SpriteFactory.UiBox;
+            _lockMark.color = Palette.UiTextPrimary;
+            _lockMark.sortingOrder = 28;
+            _lockMark.transform.localScale = Vector3.one * (0.11f / Mathf.Max(0.01f, _lockMark.sprite.bounds.size.x));
+            _lockMark.enabled = false;
+        }
+
+        static Transform CreatePanel(string name, Transform parent, Vector2 anchor, Vector2 pos, Vector2 size, Color color)
+        {
+            var img = CreateRect(name, parent, anchor, anchor, pos, size).AddComponent<Image>();
+            img.sprite = SpriteFactory.UiBox;
+            img.type = Image.Type.Sliced;
+            img.color = color;
+            img.raycastTarget = false;
+            return img.transform;
+        }
+
+        static Image CreateBar(string name, Transform parent, Vector2 pos, Vector2 size, Color color)
+        {
+            var back = CreatePanel(name + "Back", parent, new Vector2(0.5f, 0.5f), pos, size, Palette.BuildingShadow);
+            var fill = CreateRect(name + "Fill", back, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(-4f, -4f)).AddComponent<Image>();
+            fill.sprite = SpriteFactory.UiBox;
+            fill.type = Image.Type.Filled;
+            fill.fillMethod = Image.FillMethod.Horizontal;
+            fill.color = color;
+            fill.raycastTarget = false;
+            return fill;
+        }
+
+        static void Place(RectTransform rt, Vector2 pos, Vector2 size)
+        {
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
         }
 
         void BuildTouchControls(Transform parent)
@@ -300,6 +447,11 @@ namespace Emberstep
             CreateTouchActionButton("TouchRoll", _touchRoot.transform, "ROLL", new Vector2(-240f, 120f), "<Gamepad>/leftStickPress", Palette.RoofBlueDark);
             CreateTouchActionButton("TouchLight", _touchRoot.transform, "LIGHT", new Vector2(-120f, 235f), "<Gamepad>/buttonWest", Palette.UiAccent);
             CreateTouchActionButton("TouchHeavy", _touchRoot.transform, "HEAVY", new Vector2(-240f, 235f), "<Gamepad>/buttonNorth", Palette.RoofRedDark);
+
+            CreateTouchActionButton("TouchGuard", _touchRoot.transform, "GUARD", new Vector2(-360f, 120f), "<Gamepad>/leftShoulder", Palette.RoofTealDark);
+            CreateTouchActionButton("TouchArt", _touchRoot.transform, "ART", new Vector2(-360f, 235f), "<Gamepad>/rightShoulder", Palette.SlashHeavyCore);
+            CreateTouchActionButton("TouchLock", _touchRoot.transform, "LOCK", new Vector2(-120f, 350f), "<Gamepad>/rightStickPress", Palette.UiPanelElevated);
+            CreateTouchActionButton("TouchHeal", _touchRoot.transform, "HEAL", new Vector2(-240f, 350f), "<Gamepad>/dpad/up", Palette.UiPanelElevated);
 
             _touchRoot.SetActive(ShowTouchControls);
         }

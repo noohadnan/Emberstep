@@ -29,6 +29,7 @@ namespace Emberstep
         AudioClip _dummyLightClip;
         AudioClip _dummyHeavyClip;
         AudioClip _dodgeRollClip;
+        AudioClip _parryClip, _blockClip, _guardBreakClip, _perilClip, _glintClip, _focusClip, _artClip, _healClip, _swapClip, _hurtClip, _deniedClip, _fellClip;
 
         bool _isPaused;
 
@@ -63,6 +64,18 @@ namespace Emberstep
             _dummyLightClip = SynthDummyHit(false);
             _dummyHeavyClip = SynthDummyHit(true);
             _dodgeRollClip = SynthDodgeRoll();
+            _parryClip = SynthStrike("Parry", 0.62f, 601, new[] { 2310f, 3480f, 5120f, 1160f }, 7f, 0.45f, 60f, 0.985f);
+            _blockClip = SynthStrike("Block", 0.24f, 602, new[] { 620f, 1130f, 310f }, 15f, 0.55f, 30f, 0.95f);
+            _guardBreakClip = SynthStrike("GuardBreak", 0.80f, 603, new[] { 98f, 415f, 890f, 1720f }, 5f, 0.70f, 9f, 0.72f);
+            _perilClip = SynthStrike("Peril", 0.55f, 604, new[] { 392f, 415f, 784f }, 3.5f, 0.05f, 20f, 1.12f);
+            _glintClip = SynthStrike("Glint", 0.16f, 605, new[] { 3200f, 4790f }, 12f, 0.04f, 40f, 1.05f);
+            _focusClip = SynthStrike("Focus", 0.50f, 606, new[] { 880f, 1320f, 220f }, 4f, 0.25f, 6f, 0.60f);
+            _artClip = SynthStrike("Art", 0.60f, 607, new[] { 146f, 293f, 440f }, 4f, 0.55f, 5f, 1.45f);
+            _healClip = SynthStrike("Heal", 0.55f, 608, new[] { 523f, 784f, 1046f }, 4.5f, 0.06f, 14f, 1.10f);
+            _swapClip = SynthStrike("Swap", 0.20f, 609, new[] { 1480f, 2210f }, 14f, 0.45f, 22f, 1.15f);
+            _hurtClip = SynthStrike("Hurt", 0.26f, 610, new[] { 150f, 92f }, 9f, 0.65f, 18f, 0.65f);
+            _deniedClip = SynthStrike("Denied", 0.14f, 611, new[] { 196f, 185f }, 9f, 0.08f, 30f, 0.90f);
+            _fellClip = SynthStrike("Fell", 1.30f, 612, new[] { 110f, 164f, 220f, 55f }, 3f, 0.25f, 7f, 0.85f);
 
             _ambientSource.clip = _ambientClip;
             ApplyVolumes();
@@ -72,13 +85,19 @@ namespace Emberstep
         void Start()
         {
             if (GameLoop.Instance != null)
+            {
                 GameLoop.Instance.StateChanged += OnStateChanged;
+                GameLoop.Instance.Moment += OnMoment;
+            }
         }
 
         void OnDestroy()
         {
             if (GameLoop.Instance != null)
+            {
                 GameLoop.Instance.StateChanged -= OnStateChanged;
+                GameLoop.Instance.Moment -= OnMoment;
+            }
             if (Instance == this) Instance = null;
         }
 
@@ -114,6 +133,48 @@ namespace Emberstep
         public void PlayDummyImpact(bool heavy) => PlayClip(heavy ? _dummyHeavyClip : _dummyLightClip, heavy ? 0.95f : 0.78f, 0.93f, 1.07f);
         public void PlayDodgeRoll() => PlayClip(_dodgeRollClip, 0.65f, 0.94f, 1.08f);
         public void PlayUiClick() => PlayClip(_uiClickClip, 0.75f, 0.97f, 1.04f);
+
+        void OnMoment(CombatMoment moment, Vector3 pos)
+        {
+            switch (moment)
+            {
+                case CombatMoment.Parry: PlayClip(_parryClip, 1.0f, 0.97f, 1.05f); break;
+                case CombatMoment.Block: PlayClip(_blockClip, 0.75f, 0.92f, 1.06f); break;
+                case CombatMoment.GuardBreak: PlayClip(_guardBreakClip, 1.0f, 0.97f, 1.03f); break;
+                case CombatMoment.Peril: PlayClip(_perilClip, 0.85f, 1f, 1f); break;
+                case CombatMoment.Glint: PlayClip(_glintClip, 0.40f, 0.98f, 1.02f); break;
+                case CombatMoment.PerfectDodge: PlayClip(_focusClip, 0.80f, 1f, 1f); break;
+                case CombatMoment.Art: case CombatMoment.Finisher: PlayClip(_artClip, 0.95f, 0.98f, 1.02f); break;
+                case CombatMoment.Heal: PlayClip(_healClip, 0.80f, 1f, 1f); break;
+                case CombatMoment.Swap: PlayClip(_swapClip, 0.65f, 0.97f, 1.04f); break;
+                case CombatMoment.Hurt: PlayClip(_hurtClip, 0.95f, 0.93f, 1.06f); break;
+                case CombatMoment.Denied: PlayClip(_deniedClip, 0.55f, 1f, 1f); break;
+                case CombatMoment.HeroFell: case CombatMoment.DuelistFell: PlayClip(_fellClip, 1.0f, 1f, 1f); break;
+            }
+        }
+
+        // Ringing partials over a noise transient; bend is the pitch ratio reached by the end of the sound
+        static AudioClip SynthStrike(string name, float dur, int seed, float[] partials, float ringDecay, float noise, float noiseDecay, float bend)
+        {
+            const int rate = 44100;
+            int n = Mathf.RoundToInt(rate * dur);
+            float[] data = new float[n];
+            var phase = new float[partials.Length];
+            var rng = new System.Random(seed);
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)n, tone = 0f;
+                for (int k = 0; k < partials.Length; k++)
+                {
+                    phase[k] += 2f * Mathf.PI * partials[k] * Mathf.Lerp(1f, bend, t) / rate;
+                    tone += Mathf.Sin(phase[k]) * Mathf.Exp(-t * ringDecay * (1f + 0.35f * k)) / (1f + 0.6f * k);
+                }
+                lp = lp * 0.5f + (float)(rng.NextDouble() * 2.0 - 1.0) * 0.5f;
+                data[i] = (float)System.Math.Tanh((tone * 0.42f + lp * noise * Mathf.Exp(-t * noiseDecay)) * 1.3f) * 0.85f * Fade(i, n, rate);
+            }
+            return MakeClip("Synth_" + name, data, rate);
+        }
 
         void PlayClip(AudioClip clip, float gain, float pitchMin, float pitchMax)
         {

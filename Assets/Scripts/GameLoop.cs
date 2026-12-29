@@ -13,6 +13,9 @@ namespace Emberstep
         Lost
     }
 
+    /// <summary>Everything in a duel worth a sound, a spark or a word on screen.</summary>
+    public enum CombatMoment { Parry, Block, GuardBreak, Hurt, PerfectDodge, Peril, Glint, Art, Heal, Swap, Finisher, Denied, HeroFell, DuelistFell }
+
     /// <summary>
     /// Single run-state owner for the greatsword combat sandbox.
     /// In sandbox mode, players freely test idle, run, jump, dodge roll, light melee, and heavy melee
@@ -35,12 +38,22 @@ namespace Emberstep
         public int BestScore { get; private set; }
         public float ElapsedRunTime { get; private set; }
 
+        public Fighter Duelist { get; private set; }
+        public int DuelsWon { get; private set; }
+        public int Parries { get; private set; }
+
         float _comboTimer;
 
         public event Action<RunState> StateChanged;
         public event Action<Vector3, int, bool, int> DummyHit; // worldPos, damage, isHeavy, combo
         public event Action<Vector3> HeavyGroundSlam;
         public event Action<int> ScoreChanged;
+
+        public event Action<CombatMoment, Vector3> Moment;
+        public event Action<Fighter> DuelStarted;
+        public event Action<bool> DuelEnded; // true when the hero won
+        public event Action<Weapon> WeaponChanged;
+        public event Action SandboxReset;
 
         void Awake()
         {
@@ -132,6 +145,34 @@ namespace Emberstep
             HeavyGroundSlam?.Invoke(impactPos);
         }
 
+        public void Notify(CombatMoment moment, Vector3 pos)
+        {
+            if (State == RunState.Running) Moment?.Invoke(moment, pos);
+        }
+
+        public void NotifyWeapon(Weapon weapon, Vector3 pos)
+        {
+            Notify(CombatMoment.Swap, pos);
+            WeaponChanged?.Invoke(weapon);
+        }
+
+        public void RecordParry() => Parries++;
+
+        public void BeginDuel(Fighter duelist)
+        {
+            if (Duelist != null || State != RunState.Running) return;
+            Duelist = duelist;
+            DuelStarted?.Invoke(duelist);
+        }
+
+        public void EndDuel(bool won)
+        {
+            if (Duelist == null) return;
+            Duelist = null;
+            if (won) DuelsWon++;
+            DuelEnded?.Invoke(won);
+        }
+
         public void Win()
         {
             if (State != RunState.Running) return;
@@ -159,6 +200,10 @@ namespace Emberstep
             ComboCount = 0;
             TotalDamage = 0;
             LastHitDamage = 0;
+            DuelsWon = 0;
+            Parries = 0;
+            EndDuel(false);
+            SandboxReset?.Invoke();
             ScoreChanged?.Invoke(TotalDamage);
         }
 

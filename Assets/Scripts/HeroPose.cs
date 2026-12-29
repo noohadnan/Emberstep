@@ -3,12 +3,12 @@ using UnityEngine;
 namespace Emberstep
 {
     /// <summary>
-    /// Body language on top of PlayerController3D: planted feet, bending knees and elbows, a turning torso, and hands
-    /// that hold the sword while attacking. Runs after the controller and its attack coroutines and never touches
+    /// Body language on top of a Fighter (hero or duelist): planted feet, bending knees and elbows, a turning torso, and hands
+    /// that hold the weapon whenever it is drawn. Runs after the controller and its attack coroutines and never touches
     /// timing, damage or movement. Joints are bent in the CourtyardToon shader (BendLimb); the maths here mirrors it.
     /// </summary>
     [DefaultExecutionOrder(100)]
-    [RequireComponent(typeof(PlayerController3D))]
+    [RequireComponent(typeof(Fighter))]
     public class HeroPose : MonoBehaviour
     {
         const float ElbowY = -0.265f, WristY = -0.505f, WristZ = 0.053f;
@@ -32,17 +32,17 @@ namespace Emberstep
             public Pose Now = new Pose { Rot = Quaternion.identity };
         }
 
-        PlayerController3D _hero;
+        Fighter _hero;
         Transform _root, _torso, _head, _sword;
         Vector3 _torsoHome;
         Limb _armL, _armR, _legL, _legR;
         MaterialPropertyBlock _block;
-        float _combat, _air, _tuck, _drop;
+        float _combat, _hold, _air, _tuck, _drop, _down;
         Vector3 _spine; // pitch, yaw, roll in degrees
 
         void Awake()
         {
-            _hero = GetComponent<PlayerController3D>();
+            _hero = GetComponent<Fighter>();
             _root = _hero.VisualRoot;
             _torso = _root.Find("Torso");
             _head = _torso.Find("Head");
@@ -73,19 +73,23 @@ namespace Emberstep
             if (dt <= 0f) return;
 
             var action = _hero.CurrentAction;
-            bool light = action == HeroActionState.LightMelee, heavy = action == HeroActionState.HeavyMelee;
-            _combat = Mathf.MoveTowards(_combat, light || heavy ? 1f : 0f, dt * (light || heavy ? 20f : 4.5f));
+            bool attack = _hero.Attacking, heavy = attack && (_hero.CurrentMove == null || _hero.CurrentMove.Overhead || _hero.CurrentMove.Thrust), light = attack && !heavy;
+            bool guard = action == HeroActionState.Block, hurt = action == HeroActionState.Hurt, stagger = action == HeroActionState.Stagger, step = action == HeroActionState.Step;
+            float brace = attack ? 1f : step ? 0.9f : stagger ? 0.75f : guard || hurt ? 0.65f * (1f - _hero.GaitBlend) : _hero.WeaponDrawn ? 0.35f * (1f - _hero.GaitBlend) : 0f;
+            _combat = Mathf.MoveTowards(_combat, brace, dt * (attack || step ? 20f : 6f));
+            _hold = Mathf.MoveTowards(_hold, _hero.WeaponDrawn && action != HeroActionState.Roll ? 1f : 0f, dt * (attack || guard ? 20f : 7f));
+            _down = Mathf.MoveTowards(_down, action == HeroActionState.Down ? 1f : 0f, dt * 5f);
             bool roll = action == HeroActionState.Roll;
             Vector3 crown = _root.localRotation * Vector3.up;
             float turned = Mathf.Repeat(Mathf.Atan2(crown.z, crown.y) * Mathf.Rad2Deg, 360f);
-            _tuck = Mathf.MoveTowards(_tuck, roll && turned < 285f ? 1f : 0f, dt * (turned < 285f ? 16f : 11f)); // unfolds over the last quarter turn
+            _tuck = Mathf.MoveTowards(_tuck, roll && turned < 285f ? 1f : 0f, dt * (turned < 285f ? 15f : 7f)); // unfolds over the last quarter turn
             _air = Mathf.MoveTowards(_air, action == HeroActionState.Jump ? 1f : 0f, dt * 8f);
-            float run = light || heavy || action == HeroActionState.Roll ? 0f : _hero.GaitBlend;
+            float run = attack || step || stagger || action == HeroActionState.Roll ? 0f : _hero.GaitBlend;
             float phase = _hero.GaitPhase, time = Time.time;
 
             // Spine: a slow weight shift at rest, a driving lean at a run, and a twist that leads the blade in attacks
             float sway = Mathf.Sin(time * 0.55f), breath = Mathf.Sin(time * 1.7f), swing = Mathf.Sin(phase);
-            Vector3 spine = Vector3.Lerp(new Vector3(1.5f + breath * 0.8f, -9f + 2f * Mathf.Sin(time * 0.4f), 1.5f * sway), new Vector3(9f, -12f * swing, 2.5f * Mathf.Cos(phase)), run);
+            Vector3 spine = Vector3.Lerp(new Vector3(1.5f + breath * 0.8f, -9f + 2f * Mathf.Sin(time * 0.4f), 1.5f * sway), new Vector3(9f * _hero.GaitDirection.y, -12f * swing * (1f - 0.7f * _hold), 2.5f * Mathf.Cos(phase)), run);
             float drop = Mathf.Lerp(0.030f + 0.005f * breath, 0.075f, run);
             if (light || heavy)
             {
@@ -94,9 +98,16 @@ namespace Emberstep
                 spine = light ? new Vector3(12f, Mathf.Atan2(blade.x, blade.z) * Mathf.Rad2Deg * 0.30f, 0f) : new Vector3(Mathf.Lerp(-10f, 26f, Mathf.InverseLerp(-120f, 100f, reach)), 0f, 0f);
                 drop = light ? 0.11f : Mathf.Lerp(0.06f, 0.16f, Mathf.InverseLerp(0f, 100f, reach));
             }
+            else if (guard) { spine = new Vector3(9f, -14f, 0f); drop = 0.10f; }
+            else if (hurt) { spine = new Vector3(-16f, 14f, 6f); drop = 0.09f; }
+            else if (stagger) { spine = new Vector3(34f + 4f * Mathf.Sin(time * 3.2f), 10f, 5f); drop = 0.24f; }
+            else if (step) { spine = new Vector3(14f, 0f, 0f); drop = 0.18f; }
+            else if (action == HeroActionState.Heal) spine = new Vector3(-6f, 6f, 0f);
+            else if (_hero.WeaponDrawn) { spine += new Vector3(4f, -6f, 0f) * (1f - run); drop += 0.045f * (1f - run); }
             spine = Vector3.Lerp(spine, new Vector3(4f, 0f, 0f), _air);
             spine = Vector3.Lerp(spine, new Vector3(82f, 0f, 0f), _tuck);
-            float follow = 1f - Mathf.Exp(-dt * (light || heavy || roll ? 30f : 13f));
+            spine = Vector3.Lerp(spine, new Vector3(-6f, 8f, 0f), _down);
+            float follow = 1f - Mathf.Exp(-dt * (attack || roll || guard || hurt ? 30f : 13f));
             _spine = Vector3.Lerp(_spine, spine, follow);
             _drop = Mathf.Lerp(_drop, drop, follow);
 
@@ -104,7 +115,7 @@ namespace Emberstep
             if (roll)
             {
                 Vector3 middle = new Vector3(0f, 0.98f, 0.30f * _tuck);
-                _root.localPosition = new Vector3(0f, Mathf.Lerp(0.98f, 0.70f, _tuck), 0f) - _root.localRotation * middle;
+                _root.localPosition = new Vector3(0f, Mathf.Lerp(0.98f, 0.60f, _tuck), 0f) - _root.localRotation * middle;
             }
 
             float rest = (1f - run) * (1f - _combat) * (1f - _air) * (1f - _tuck);
@@ -116,8 +127,8 @@ namespace Emberstep
             float limbFollow = 1f - Mathf.Exp(-dt * 20f);
             MoveLeg(_legL, hips, phase, run, limbFollow);
             MoveLeg(_legR, hips, phase + Mathf.PI, run, limbFollow);
-            MoveArm(_armL, swing, run, -0.14f, limbFollow);
-            MoveArm(_armR, -swing, run, 0.15f, limbFollow);
+            MoveArm(_armL, swing, run, _hero.Weapon.Dual ? _hero.OffhandPivot : _sword, _hero.Weapon.GripLeft, limbFollow);
+            MoveArm(_armR, -swing, run, _sword, _hero.Weapon.GripRight, limbFollow);
         }
 
         void MoveLeg(Limb leg, Vector3 hips, float phase, float run, float follow)
@@ -127,12 +138,14 @@ namespace Emberstep
 
             // Foot targets live in the hero's own space so feet stay on the ground while the body bobs and leans
             Vector3 stand = new Vector3(s * 0.20f, AnkleHeight, s < 0f ? 0.11f : -0.08f);
-            Vector3 stride = new Vector3(s * 0.12f, AnkleHeight + 0.27f * lift + 0.07f * Mathf.Max(0f, back), 0.03f - 0.40f * back);
+            Vector2 way = _hero.GaitDirection; // feet travel the way the body does, so strafing and backing off read as steps
+            Vector3 stride = new Vector3(s * Mathf.Lerp(0.12f, 0.20f, Mathf.Abs(way.x)) - 0.34f * back * way.x, AnkleHeight + 0.27f * lift + 0.07f * Mathf.Max(0f, back), 0.03f - 0.40f * back * way.y);
             Vector3 brace = new Vector3(s * 0.25f, AnkleHeight, s < 0f ? 0.36f : -0.30f);
             Vector3 foot = Vector3.Lerp(Vector3.Lerp(stand, stride, run), brace, _combat);
             Vector3 target = _root.InverseTransformPoint(transform.TransformPoint(foot));
             target = Vector3.Lerp(target, new Vector3(s * 0.16f, s < 0f ? 0.46f : 0.26f, s < 0f ? 0.26f : -0.20f), _air);
             target = Vector3.Lerp(target, new Vector3(s * 0.16f, 0.66f, 0.24f), _tuck);
+            target = Vector3.Lerp(target, new Vector3(s * 0.19f, s < 0f ? 0.09f : 0.20f, s < 0f ? 0.02f : 0.16f), _down);
             float toeOut = Mathf.Lerp(s < 0f ? -12f : 24f, 0f, Mathf.Max(run, _tuck));
             float toeUp = Mathf.Lerp(0f, back > 0f ? -0.85f * back : -0.25f * back, run) - 0.5f * Mathf.Max(_air, _tuck);
 
@@ -149,7 +162,7 @@ namespace Emberstep
             Apply(leg, -Thigh, 0f, 0.075f, -(Thigh + Shin), 0f, 0.035f);
         }
 
-        void MoveArm(Limb arm, float ahead, float run, float gripHeight, float follow)
+        void MoveArm(Limb arm, float ahead, float run, Transform hilt, float gripHeight, float follow)
         {
             float s = arm.Side, breath = Mathf.Sin(Time.time * 1.7f + s);
             Pose idle = Swing(s, s < 0f ? -3f : 5f, 9f + breath, 24f, s < 0f ? 0.42f : 0.34f, 0.05f);
@@ -160,8 +173,8 @@ namespace Emberstep
             arm.Now = Pose.Lerp(arm.Now, free, follow);
 
             Pose shown = arm.Now;
-            if (_combat > 0f) shown = Pose.Lerp(shown, Hold(arm, gripHeight), Mathf.SmoothStep(0f, 1f, _combat));
-            bool grip = _combat > 0.45f;
+            if (_hold > 0f) shown = Pose.Lerp(shown, Hold(arm, hilt, gripHeight), Mathf.SmoothStep(0f, 1f, _hold));
+            bool grip = _hold > 0.45f;
             if (arm.Open != null) arm.Open.enabled = !grip;
             if (arm.Grip != null) arm.Grip.enabled = grip;
 
@@ -178,11 +191,11 @@ namespace Emberstep
         };
 
         /// <summary>Solves shoulder, elbow, forearm twist and wrist so the closed fist sits on the hilt, thumb toward the guard.</summary>
-        Pose Hold(Limb arm, float height)
+        Pose Hold(Limb arm, Transform weapon, float height)
         {
             Transform space = arm.Pivot.parent;
-            Vector3 reach = space.InverseTransformPoint(_sword.TransformPoint(0f, height, 0f)) - arm.Pivot.localPosition;
-            Vector3 hilt = space.InverseTransformDirection(_sword.up);
+            Vector3 reach = space.InverseTransformPoint(weapon.TransformPoint(0f, height, 0f)) - arm.Pivot.localPosition;
+            Vector3 hilt = space.InverseTransformDirection(weapon.up);
             Vector3 elbowOut = new Vector3(arm.Side * 0.75f, -0.60f, -0.30f);
             var pose = new Pose { Rot = Quaternion.identity };
             for (int pass = 0; pass < 4; pass++)

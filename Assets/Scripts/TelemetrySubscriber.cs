@@ -18,6 +18,7 @@ namespace Emberstep
         bool _attemptOpen;
         bool _hudOpen;
         bool _pauseOverlayOpen;
+        bool _duelOpen;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -59,6 +60,9 @@ namespace Emberstep
             if (GameLoop.Instance != null)
             {
                 GameLoop.Instance.StateChanged += OnStateChanged;
+                GameLoop.Instance.DuelStarted += OnDuelStarted;
+                GameLoop.Instance.DuelEnded += OnDuelEnded;
+                GameLoop.Instance.WeaponChanged += OnWeaponChanged;
                 if (GameLoop.Instance.State == RunState.Ready)
                     OpenTitle();
             }
@@ -67,7 +71,12 @@ namespace Emberstep
         void OnDestroy()
         {
             if (GameLoop.Instance != null)
+            {
                 GameLoop.Instance.StateChanged -= OnStateChanged;
+                GameLoop.Instance.DuelStarted -= OnDuelStarted;
+                GameLoop.Instance.DuelEnded -= OnDuelEnded;
+                GameLoop.Instance.WeaponChanged -= OnWeaponChanged;
+            }
 
             // LIFO teardown of any open gameplay/screen frames on scene reload (never exit session here)
             ClosePauseOverlay(Outcome.Abandoned);
@@ -118,6 +127,24 @@ namespace Emberstep
             }
         }
 
+        void OnDuelStarted(Fighter duelist)
+        {
+            if (_duelOpen || !_hudOpen) return;
+            _duelOpen = true;
+            Events.EnterPhase(duelist.Weapon.DuelPhaseId);
+        }
+
+        void OnDuelEnded(bool won) => CloseDuel(won ? Outcome.Completed : Outcome.Failed);
+
+        void CloseDuel(Outcome outcome)
+        {
+            if (!_duelOpen) return;
+            _duelOpen = false;
+            Events.ExitPhase(outcome);
+        }
+
+        void OnWeaponChanged(Weapon weapon) => Events.SendSelectionChanged("weapon", weapon.TelemetryId);
+
         void OpenTitle()
         {
             if (_titleOpen) return;
@@ -160,6 +187,7 @@ namespace Emberstep
 
         void CloseGameplayStack(Outcome outcome)
         {
+            CloseDuel(outcome);
             if (_hudOpen)
             {
                 _hudOpen = false;

@@ -55,6 +55,7 @@ namespace Emberstep
             {
                 GameLoop.Instance.DummyHit += OnDummyHit;
                 GameLoop.Instance.HeavyGroundSlam += OnHeavyGroundSlam;
+                GameLoop.Instance.Moment += OnMoment;
             }
         }
 
@@ -64,6 +65,7 @@ namespace Emberstep
             {
                 GameLoop.Instance.DummyHit -= OnDummyHit;
                 GameLoop.Instance.HeavyGroundSlam -= OnHeavyGroundSlam;
+                GameLoop.Instance.Moment -= OnMoment;
             }
             if (Instance == this) Instance = null;
         }
@@ -73,16 +75,104 @@ namespace Emberstep
             _hitSparks.transform.position = pos;
             var main = _hitSparks.main;
             main.startColor = isHeavy ? Palette.SlashHeavyCore : Palette.SlashLight;
-            _hitSparks.Emit(isHeavy ? 18 : 10);
+            _hitSparks.Emit(isHeavy ? 9 : 5);
 
-            string label = isHeavy ? $"{damage}!" : damage.ToString();
-            SpawnFloatingDamage(pos + Vector3.up * 0.45f, label, isHeavy ? Palette.SlashHeavyCore : Palette.SlashLight, isHeavy ? 5.6f : 4.0f);
-
-            if (isHeavy)
+            if (GameLoop.Instance.Duelist == null) // numbers belong to practice; a duel is read from the bodies
             {
-                if (_hitStopRoutine != null) StopCoroutine(_hitStopRoutine);
-                _hitStopRoutine = StartCoroutine(HitStop());
+            string label = damage.ToString();
+            SpawnFloatingDamage(pos + Vector3.up * 0.45f, label, isHeavy ? Palette.SlashHeavyCore : Palette.SlashLight, isHeavy ? 3.6f : 3.0f);
             }
+
+            SlowMotion(0.05f, isHeavy ? heavyHitStopSeconds : 0.03f);
+        }
+
+        void OnMoment(CombatMoment moment, Vector3 pos)
+        {
+            switch (moment)
+            {
+                case CombatMoment.Parry:
+                    Burst(pos, Palette.LanternCore, 16);
+                    Flash(pos, Palette.SlashLight, 0.7f, 0.09f);
+                    _impulseSource?.GenerateImpulseWithForce(0.14f);
+                    SlowMotion(0.05f, 0.06f);
+                    break;
+                case CombatMoment.Block:
+                    Burst(pos, Palette.SwordBladeLight, 8);
+                    _impulseSource?.GenerateImpulseWithForce(0.05f);
+                    break;
+                case CombatMoment.GuardBreak:
+                    Burst(pos, Palette.UiAccent, 18);
+                    _impulseSource?.GenerateImpulseWithForce(0.24f);
+                    SlowMotion(0.25f, 0.12f);
+                    break;
+                case CombatMoment.PerfectDodge:
+                    SlowMotion(0.55f, 0.18f);
+                    break;
+                case CombatMoment.Hurt:
+                    Burst(pos, Palette.SlashHeavyEdge, 14);
+                    _impulseSource?.GenerateImpulseWithForce(0.16f);
+                    break;
+                case CombatMoment.Glint: Flash(pos, Palette.SlashLight, 0.32f, 0.22f); break;
+                case CombatMoment.Peril: Flash(pos, Palette.SlashHeavyEdge, 0.6f, 0.60f); break;
+                case CombatMoment.Art: Burst(pos, Palette.SlashHeavyCore, 12); break;
+                case CombatMoment.Heal: Burst(pos, Palette.RoofTealLight, 16); break;
+                case CombatMoment.DuelistFell: Burst(pos, Palette.SlashHeavyCore, 14); SlowMotion(0.4f, 0.45f); break;
+                case CombatMoment.HeroFell: SlowMotion(0.3f, 0.5f); break;
+            }
+        }
+
+        void Burst(Vector3 pos, Color color, int count)
+        {
+            _hitSparks.transform.position = pos;
+            var main = _hitSparks.main;
+            main.startColor = color;
+            _hitSparks.Emit(count);
+        }
+
+        /// <summary>A four-pointed star that snaps open and fades, always facing the camera and never hidden by the fighters.</summary>
+        void Flash(Vector3 pos, Color color, float size, float seconds)
+        {
+            var go = new GameObject("Flash");
+            var cam = Camera.main;
+            go.transform.position = cam != null ? Vector3.MoveTowards(pos, cam.transform.position, 0.9f) : pos;
+            if (cam != null) go.transform.rotation = cam.transform.rotation;
+            for (int i = 0; i < 2; i++)
+            {
+                var ray = new GameObject("Ray");
+                ray.transform.SetParent(go.transform, false);
+                ray.transform.localRotation = Quaternion.Euler(0f, 0f, 12f + 90f * i);
+                var sr = ray.AddComponent<SpriteRenderer>();
+                sr.sprite = SpriteFactory.UiCircle;
+                sr.sortingOrder = 30;
+                sr.color = color;
+            }
+            StartCoroutine(AnimateFlash(go, color, size, seconds));
+        }
+
+        IEnumerator AnimateFlash(GameObject go, Color color, float size, float seconds)
+        {
+            var rays = go.GetComponentsInChildren<SpriteRenderer>();
+            float unit = 1f / Mathf.Max(0.01f, rays[0].sprite.bounds.size.x);
+            yield return Ease.Tween(seconds, t =>
+            {
+                foreach (var r in rays)
+                {
+                    r.transform.localScale = new Vector3(size * unit * (0.4f + 0.6f * t), size * unit * 0.045f * (1f - t), 1f);
+                    r.color = Palette.WithAlpha(color, 1f - t * t);
+                }
+            }, Ease.OutCubic, unscaled: true);
+            Destroy(go);
+        }
+
+        float _slowUntil;
+
+        /// <summary>Holds time back briefly. A longer hold already running is never cut short by a smaller one.</summary>
+        public void SlowMotion(float scale, float seconds)
+        {
+            if (Time.unscaledTime + seconds < _slowUntil) return;
+            _slowUntil = Time.unscaledTime + seconds;
+            if (_hitStopRoutine != null) StopCoroutine(_hitStopRoutine);
+            _hitStopRoutine = StartCoroutine(HitStop(scale, seconds));
         }
 
         void OnHeavyGroundSlam(Vector3 impactPos)
@@ -129,11 +219,11 @@ namespace Emberstep
             if (go != null) Destroy(go);
         }
 
-        IEnumerator HitStop()
+        IEnumerator HitStop(float scale, float seconds)
         {
             if (GameLoop.Instance == null || GameLoop.Instance.State != RunState.Running) yield break;
-            Time.timeScale = 0.05f;
-            yield return new WaitForSecondsRealtime(heavyHitStopSeconds);
+            Time.timeScale = scale;
+            yield return new WaitForSecondsRealtime(seconds);
             if (GameLoop.Instance != null && GameLoop.Instance.State == RunState.Running)
                 Time.timeScale = 1f;
         }

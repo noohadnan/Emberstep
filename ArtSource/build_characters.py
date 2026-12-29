@@ -355,6 +355,62 @@ def sword():
     for sg in (-1, 1): k = np.linspace(0, 1, 7); ribbon(m, CRIMSON, [A(sg * .020 * q, -.372 - (.21 if sg > 0 else .16) * q, sg * .018 * q) for q in k], .010 + .006 * k, (sg * .3, 0, 1), .003, cols=(1, .85))
     m.export()
 
+def edged(m, y0, y1, w, thick, bend, tip=.14, flare=0., n=44):
+    """One-edged blade along +Y, edge on +X, bowing back toward -X. Same paint layout as the greatsword."""
+    ys = np.linspace(y0, y1, n); t = (ys - y0) / (y1 - y0); c = -bend * t ** 2; ww = w * (1 + flare * np.sin(pi * np.clip(t, 0, 1) ** 1.6)); k = np.clip((1 - t) / tip, 0, 1); spine = c - ww * .5; edge = spine + ww * np.sqrt(np.clip(1 - (1 - k) ** 2, 0, 1)) + .0005; T = thick * np.interp(t, [0, 1 - tip, 1], [1, .75, .12]); w = edge - spine
+    cut, dep = (0, .12, .22, .38, .46, .76, 1.), (.55, 1, 1, .6, 1, .9, .03)
+    for sz in (-1, 1):
+        for i in range(6):
+            a, b = spine + w * cut[i], spine + w * cut[i + 1]; V = np.stack([np.stack([a, ys, sz * T * dep[i]], -1), np.stack([b, ys, sz * T * dep[i + 1]], -1)], 1); m.add(BLADE, V.reshape(-1, 3), [(2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2) for j in range(n - 1)], np.stack([np.stack([np.full_like(t, cut[i]), t], -1), np.stack([np.full_like(t, cut[i + 1]), t], -1)], 1).reshape(-1, 2), None, 1. if i != 2 else .72, out=((-.7, 0, .4, 0, -.2, .35)[i], 0, sz))
+    m.add(BLADE, np.stack([np.stack([spine, ys, -T * .55], -1), np.stack([spine, ys, T * .55], -1)], 1).reshape(-1, 3), [(2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2) for j in range(n - 1)], [(.02, q) for q in t for _ in (0, 1)], None, .8, out=(-1, 0, 0))
+def grip(m, y0, y1, r, turns, cord=CRIMSON):
+    m.tube(LEATHER, [A(0, y, 0) for y in np.linspace(y0, y1, 8)], [r] * 8, 14, col=(.62, .55, .55))
+    for sg in (-1, 1): a = np.linspace(0, turns * 2 * pi, turns * 16 + 1); ribbon(m, cord, [A((r + .006) * sin(sg * q), y0 + .015 + (y1 - y0 - .03) * i / (turns * 16), (r + .006) * cos(q)) for i, q in enumerate(a)], .0085, [A(sin(sg * q), 0, cos(q)) for q in a], .003)
+def cap(m, y, r, mat=BRASS): m.lathe(mat, [(r * .7, -.022), (r, -.014), (r, .014), (r * .7, .022)], 16, (0, y, 0), sharp=(1, 2))
+def streamers(m, y, L, mat=CRIMSON, w=.010):
+    for sg in (-1, 1): k = np.linspace(0, 1, 7); ribbon(m, mat, [A(sg * .022 * q, y - L * (1 if sg > 0 else .75) * q, sg * .02 * q) for q in k], w + .006 * k, (sg * .3, 0, 1), .003, cols=(1, .85))
+
+def katana():
+    m = Fine("Hero_Katana", 94); edged(m, .235, 1.40, .072, .0125, .13); grip(m, -.27, .20, .021, 7)
+    m.lathe(STEEL, [(.030, .196), (.098, .200), (.104, .208), (.098, .216), (.030, .220)], 24, sharp=(1, 3)); m.lathe(BRASS, [(.104, .202), (.110, .208), (.104, .214)], 24); m.box(BRASS, (-.004, .240, 0), (.082, .040, .032), bev=.006)
+    cap(m, .188, .034); cap(m, -.275, .031); streamers(m, -.29, .20); m.export()
+def twin():
+    m = Fine("Hero_TwinBlade", 95); edged(m, .115, .92, .098, .013, .10, tip=.24, flare=.22); grip(m, -.12, .09, .020, 4, WRAP); cap(m, .098, .034); m.box(BRASS, (.012, .118, 0), (.150, .026, .040), bev=.008)
+    m.tube(BRASS, [A(.036 * cos(a), -.165 + .036 * sin(a), 0) for a in np.linspace(0, 2 * pi, 21)], [.0075] * 21, 8, cap=False); cap(m, -.125, .028); streamers(m, -.20, .17); m.export()
+def naginata():
+    m = Fine("Hero_Naginata", 96); edged(m, .99, 1.62, .092, .015, .15, tip=.22, flare=.30)
+    m.tube(LEATHER, [A(0, y, 0) for y in np.linspace(-1.05, .95, 16)], [.0215] * 16, 14, col=(.50, .40, .42))
+    for y in (.92, .80, .34, -.42, -.98): cap(m, y, .031)
+    m.lathe(BRASS, [(.028, .93), (.052, .955), (.052, .975), (.030, 1.0)], 16, sharp=(1, 2)); m.lathe(STEEL, [(.004, -1.16), (.030, -1.07), (.026, -1.02)], 12)
+    for a, b in ((-.40, -.08), (.02, .32)): q = np.linspace(0, 14 * pi, 113); ribbon(m, CRIMSON, [A(.0255 * sin(v), a + (b - a) * i / 112, .0255 * cos(v)) for i, v in enumerate(q)], .0125, [A(sin(v), 0, cos(v)) for v in q], .003)
+    for i in range(14): a = i * 2 * pi / 14; k = np.linspace(0, 1, 6); m.tube(CRIMSON, [A((.026 + .055 * v ** .7) * cos(a), .93 - .19 * v, (.026 + .055 * v ** .7) * sin(a)) for v in k], .010 * (1 - k ** 3) + .002, 6, cap=False)
+    m.export()
+def mask():
+    """Horned war mask for the duelist, shaped over the hero's own face so it always fits."""
+    import bpy; from mathutils.bvhtree import BVHTree; from mathutils import Vector
+    before = set(bpy.data.objects); bpy.ops.import_scene.fbx(filepath=os.path.join(env.OUT, "Hero_Head.fbx")); o = next(x for x in bpy.data.objects if x not in before and x.type == "MESH"); me = o.data; names = [s.name for s in o.material_slots]; fi = next(i for i, x in enumerate(names) if "Face" in x)
+    V = np.array([tuple(o.matrix_world @ v.co) for v in me.vertices]); F = [tuple(p.vertices) for p in me.polygons if p.material_index == fi]; used = V[sorted({i for f in F for i in f})]; print("FACE", used.min(0), used.max(0))
+    up = 1 if np.ptp(used[:, 1]) > np.ptp(used[:, 2]) else 2
+    if up == 2: V = np.stack([V[:, 0], V[:, 2], -V[:, 1]], -1)
+    used = V[sorted({i for f in F for i in f})]; tree = BVHTree.FromPolygons([tuple(v) for v in V], F); zc = 0.
+    lo = used[used[:, 2] > used[:, 2].max() * .5]; y0, y1 = lo[:, 1].min(), used[:, 1].max(); print("Y", y0, y1, "Z", used[:, 2].max())
+    chin, brow = y0 + .035, y0 + .235
+    def at(th, y, off):
+        d = Vector((sin(th), 0, cos(th))); h = tree.ray_cast(Vector((0, y, zc)) + d * .5, -d); r = .5 - h[3] if h[0] is not None else .09; return A(sin(th) * (r + off), y, zc + cos(th) * (r + off))
+    m = Fine("Hero_WarMask", 97); nu, nv = 41, 27; th = np.radians(np.linspace(-78, 78, nu)); ys = np.linspace(chin, brow, nv); R = np.array([[np.linalg.norm(at(a, y, 0) - A(0, y, zc)) for a in th] for y in ys])
+    for _ in range(3): R[1:-1, 1:-1] = np.maximum(R[1:-1, 1:-1], (R[:-2, 1:-1] + R[2:, 1:-1] + R[1:-1, :-2] + R[1:-1, 2:]) / 4)
+    u = th[None] / th.max(); v = np.linspace(0, 1, nv)[:, None]; relief = .013 + .014 * np.exp(-((v - .80 + .22 * np.abs(u)) / .07) ** 2) * (np.abs(u) < .8) + .010 * np.exp(-((v - .42) / .10) ** 2 - ((np.abs(u) - .45) / .20) ** 2) - .006 * np.exp(-((v - .22) / .05) ** 2) * (np.abs(u) < .5)
+    P = np.stack([np.sin(th)[None] * (R + relief), np.repeat(ys[:, None], nu, 1), zc + np.cos(th)[None] * (R + relief)], -1); q = lambda i, j: i * nu + j
+    m.add(STEEL, P.reshape(-1, 3), [(q(i, j), q(i, j + 1), q(i + 1, j + 1), q(i + 1, j)) for i in range(nv - 1) for j in range(nu - 1)], np.stack([np.broadcast_to(u, (nv, nu)), np.broadcast_to(v, (nv, nu))], -1).reshape(-1, 2), None, .62, out=(0, 0, 1))
+    on = lambda a, w_, off: at(np.radians(a), chin + (brow - chin) * w_, off)
+    for sg in (-1, 1):
+        k = np.linspace(0, 1, 7); m.tube(RUNE, [on(sg * (13 + 27 * t), .60 + .10 * t, .021) for t in k], .0075 * np.sin(pi * np.clip(k, .08, .95)) + .001, 8)      # burning eye slits
+        m.tube(BRASS, [on(sg * (4 + 46 * t), .74 + .16 * t, .027) for t in k], .0085 * (1 - .6 * k), 8)
+        b = on(sg * 27, .97, .012); k = np.linspace(0, 1, 12); m.tube(WRAP, [b + A(sg * (.055 * sin(t * 2.0) + .012 * t), .175 * t ** 1.1, .040 * sin(t * 2.6)) for t in k], .0185 * (1 - k ** 1.3) + .001, 12, col=np.outer(np.linspace(.45, 1.1, 12), np.ones(3)))
+        b = on(sg * 15, .20, .016); m.tube(WRAP, [b, b + A(0, .018, .006), b + A(-sg * .002, .040, .004)], [.0065, .0045, .0006], 8)
+    m.tube(BRASS, [P[0, j] for j in range(nu)], [.006] * nu, 8); m.tube(BRASS, [P[-1, j] for j in range(nu)], [.007] * nu, 8)
+    m.export()
+
 def dummy():
     """Straw training dummy. Body pivots at the ground, matching TrainingDummy3D's wobble pivot."""
     m = Module("Dummy_Base", 71); m.box(DARK, (0, .10, 0), (1.35, .16, .2), rotY(45), bev=.03); m.box(DARK, (0, .11, 0), (1.35, .16, .2), rotY(-45), bev=.03); m.lathe(DARK, [(.17, .16), (.15, .32)], 10); [m.rock("Env_Rock", polar(.42, a, .1), (.16, .12, .15)) for a in (10, 95, 200, 280)]; m.export()
@@ -370,6 +426,6 @@ def dummy():
     for r, d, mat, col in ((.235, .0, NAT, (1, 1, 1)), (.205, .012, "Env_Cloth", FLAGS[0]), (.135, .018, "Env_Cloth", FLAGS[3]), (.065, .024, "Env_Cloth", FLAGS[0])): m.lathe(mat, [(r, 0), (r, .03 + d), (0, .031 + d)], 20, c, R=Rf, sharp=(1,), col=col)
     m.export()
 
-PARTS = {"torso": torso, "head": head, "arms": lambda: (arm("Hero_ArmL", -1), arm("Hero_ArmR", 1)), "hands": hands, "legs": lambda: (leg("Hero_LegL", -1), leg("Hero_LegR", 1)), "scarf": scarf, "sword": sword, "dummy": dummy}
+PARTS = {"torso": torso, "head": head, "arms": lambda: (arm("Hero_ArmL", -1), arm("Hero_ArmR", 1)), "hands": hands, "legs": lambda: (leg("Hero_LegL", -1), leg("Hero_LegR", 1)), "scarf": scarf, "sword": sword, "weapons": lambda: (katana(), twin(), naginata()), "mask": mask, "dummy": dummy}
 if __name__ == "__main__":
     for key in (sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else PARTS): PARTS[key]()

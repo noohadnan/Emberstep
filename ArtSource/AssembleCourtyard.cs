@@ -16,7 +16,7 @@ public static class AssembleCourtyard
     static readonly string[] Cutouts = { "T_Foliage", "T_Leaf", "T_GrassTuft", "T_StrawTuft" };
     static string MaterialPath(string name) => (name.StartsWith("Hero_") ? CharacterRoot : Root) + "Materials/" + name + ".mat";
 
-    public static string All() { Import(); Materials(); Remap(); ContactShading(); Atmosphere(); Place(); return Characters(); }
+    public static string All() { Import(); Materials(); Remap(); ContactShading(); Atmosphere(); Place(); Characters(); return Duel(); }
 
     public static string Import()
     {
@@ -380,5 +380,66 @@ public static class AssembleCourtyard
         Solidify(env);
         EditorSceneManager.MarkSceneDirty(scene);
         return "placed; renderers=" + arena.GetComponentsInChildren<MeshRenderer>().Length + " colliders=" + arena.GetComponentsInChildren<Collider>().Length + " lights=" + arena.GetComponentsInChildren<Light>().Length;
+    }
+
+    /// <summary>Hangs every weapon on the hero, then builds the masked duelist as a recoloured, re-dressed copy of the finished hero.</summary>
+    public static string Duel()
+    {
+        var scene = EditorSceneManager.GetActiveScene();
+        GameObject Find(string n) => scene.GetRootGameObjects().FirstOrDefault(g => g.name == n);
+        GameObject Model(string model, Transform parent)
+        {
+            var old = parent.Find(model); if (old) Object.DestroyImmediate(old.gameObject);
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(CharacterRoot + "Models/" + model + ".fbx"), parent);
+            go.name = model; go.transform.localPosition = Vector3.zero; go.transform.localRotation = Quaternion.identity; go.transform.localScale = Vector3.one;
+            return go;
+        }
+        void Link(Component c, params (string field, Object value)[] links)
+        {
+            var so = new SerializedObject(c);
+            foreach (var (field, value) in links) so.FindProperty(field).objectReferenceValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        var hero = Find("Hero3D"); var root = hero.transform.Find("VisualRoot"); var pivot = root.Find("SwordPivot");
+        foreach (var w in new[] { "Hero_Katana", "Hero_TwinBlade", "Hero_Naginata" }) Model(w, pivot).SetActive(false);
+        var off = root.Find("OffhandPivot"); if (off) Object.DestroyImmediate(off.gameObject);
+        off = new GameObject("OffhandPivot").transform; off.SetParent(root, false); Model("Hero_TwinBlade", off);
+        var tip = Object.Instantiate(pivot.Find("BladeTrailTip").gameObject, off); tip.name = "BladeTrailTip";
+        Link(hero.GetComponent<Emberstep.PlayerController3D>(), ("offhandPivot", off), ("offhandTrail", tip.GetComponent<TrailRenderer>()));
+        off.gameObject.SetActive(false);
+        // Human pace: a real run, a low jump, a roll with weight in it
+        foreach (var (field, value) in new[] { ("moveSpeed", 4.4f), ("lockedSpeed", 2.9f), ("jumpSpeed", 5.8f), ("gravity", -19f), ("turnSpeed", 9f), ("acceleration", 15f), ("rollSpeed", 5.8f), ("rollDuration", .66f), ("rollCooldown", .30f), ("stepSpeed", 6f), ("stepDuration", .36f), ("bobAmp", .05f), ("arenaRadius", 12f) })
+        { var so = new SerializedObject(hero.GetComponent<Emberstep.PlayerController3D>()); so.FindProperty(field).floatValue = value; so.ApplyModifiedPropertiesWithoutUndo(); }
+
+        var foe = Find("Duelist3D"); if (foe) Object.DestroyImmediate(foe);
+        foe = Object.Instantiate(hero); foe.name = "Duelist3D"; foe.transform.SetPositionAndRotation(new Vector3(0f, 0.05f, 9f), Quaternion.Euler(0f, 180f, 0f));
+        Object.DestroyImmediate(foe.GetComponent<Emberstep.HeroPose>()); Object.DestroyImmediate(foe.GetComponent<Emberstep.PlayerController3D>());
+        var duelist = foe.AddComponent<Emberstep.Duelist3D>(); foe.AddComponent<Emberstep.HeroPose>();
+        var r = foe.transform.Find("VisualRoot"); var t = r.Find("Torso"); var scarf = t.Find("ScarfSeg1"); var fp = r.Find("SwordPivot"); var fo = r.Find("OffhandPivot");
+        Link(duelist, ("visualRoot", r), ("torso", t), ("scarfSeg1", scarf), ("scarfSeg2", scarf.Find("ScarfSeg2")), ("swordPivot", fp), ("offhandPivot", fo),
+            ("swordTrail", fp.Find("BladeTrailTip").GetComponent<TrailRenderer>()), ("offhandTrail", fo.Find("BladeTrailTip").GetComponent<TrailRenderer>()));
+        var so2 = new SerializedObject(duelist); so2.FindProperty("maxHealth").floatValue = 340f; so2.FindProperty("maxGuard").floatValue = 100f; so2.FindProperty("guardRegen").floatValue = 13f; so2.FindProperty("guardRegenDelay").floatValue = 2.2f; so2.ApplyModifiedPropertiesWithoutUndo();
+        var mask = Model("Hero_WarMask", t.Find("Head")); mask.transform.localPosition = new Vector3(0, -.035f, .012f);
+
+        var tints = new Dictionary<string, string> { { "Hero_Haori", "#5B6C9C" }, { "Hero_Lining", "#2C5E6A" }, { "Hero_Tunic", "#1C1C28" }, { "Hero_Scarf", "#CFC6B4" }, { "Hero_Pants", "#23222E" }, { "Hero_Hair", "#B9BCD0" }, { "Hero_Leather", "#3A2C38" }, { "Hero_Wrap", "#8E8798" }, { "Hero_Steel", "#4A3038" } };
+        var swap = new Dictionary<Material, Material>();
+        foreach (var pair in tints)
+        {
+            var from = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath(pair.Key)); string path = CharacterRoot + "Materials/" + pair.Key.Replace("Hero_", "Duelist_") + ".mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path); if (!m) { m = new Material(from); AssetDatabase.CreateAsset(m, path); } else m.CopyPropertiesFromMaterial(from);
+            ColorUtility.TryParseHtmlString(pair.Value, out var c); m.SetColor("_BaseColor", c); EditorUtility.SetDirty(m); swap[from] = m;
+        }
+        foreach (var x in foe.GetComponentsInChildren<Renderer>(true)) if (!x.transform.IsChildOf(fp) && !x.transform.IsChildOf(fo)) x.sharedMaterials = x.sharedMaterials.Select(m => m && swap.TryGetValue(m, out var n) ? n : m).ToArray();
+
+        var cam = Object.FindAnyObjectByType<Unity.Cinemachine.CinemachineOrbitalFollow>();
+        cam.Radius = 4.7f; cam.TargetOffset = new Vector3(.45f, .30f, 0f); cam.VerticalAxis.Value = 13f; cam.VerticalAxis.Center = 13f; EditorUtility.SetDirty(cam);
+        var aim = cam.GetComponent<Unity.Cinemachine.CinemachineRotationComposer>(); aim.TargetOffset = new Vector3(.40f, -.05f, 1.0f); EditorUtility.SetDirty(aim);
+        var clear = cam.GetComponent<Unity.Cinemachine.CinemachineDeoccluder>(); if (clear) Object.DestroyImmediate(clear); hero.tag = foe.tag = "Untagged";
+        Link(Find("CameraTargetProxy3D").GetComponent<Emberstep.CameraTargetProxy3D>(), ("orbit", cam));
+        // Gate roofs reach in to 14.4 m at head height; the camera stays inside them
+        var view = new SerializedObject(Find("CameraTargetProxy3D").GetComponent<Emberstep.CameraTargetProxy3D>()); view.FindProperty("courtyardRadius").floatValue = 14f; view.FindProperty("cameraRadius").floatValue = 4.7f; view.ApplyModifiedPropertiesWithoutUndo();
+        AssetDatabase.SaveAssets(); EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+        return "duelist at " + foe.transform.position + ", weapons " + string.Join(",", pivot.Cast<Transform>().Select(x => x.name));
     }
 }
