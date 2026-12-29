@@ -41,7 +41,7 @@ namespace Emberstep
         [SerializeField] protected float turnSpeed = 9f;
         [SerializeField] protected float acceleration = 15f;
         [SerializeField] protected float gravity = -19f;
-        [SerializeField] protected float arenaRadius = 12.0f;
+        [SerializeField] protected float arenaRadius = 96.0f;
 
         [Header("Articulated Rig References")]
         [SerializeField] protected Transform visualRoot;

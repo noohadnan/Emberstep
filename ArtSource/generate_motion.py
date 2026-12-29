@@ -28,7 +28,25 @@ CATALOG = {      # name: (seconds, prompt)
     "down": (4, "A person is hit, falls backward onto the ground and lies still on their back."),
     "drink": (3, "A person stands and drinks from a small bottle held in their left hand."),
 }
-PATHS = {"walk": (0, 1.5)}      # m/s along +x (his left) and +z (ahead). Faster paths make Kimodo surge and stop, so quicker steps run free and the game matches their pace
+# The townsfolk's own movements, asked for with --town (last argument) and kept in their own folder; bake_town.py finishes them
+TOWN = {
+    "town_walk": (4, "A person walks forward at an easy unhurried pace, relaxed, arms swinging gently."),
+    "town_elder": (5, "An old person walks forward slowly with short careful steps, slightly stooped, hands clasped behind the back."),
+    "town_carry": (4, "A person walks forward carefully carrying a box in front of the belly with both hands."),
+    "town_talk_a": (6, "A person stands and chats with a friend, explaining something with lively hand gestures."),
+    "town_talk_b": (6, "A person stands talking calmly, nodding and gesturing with one hand now and then."),
+    "town_listen": (6, "A person stands listening to a friend with arms folded across the chest, nodding slowly."),
+    "town_sell": (6, "A shopkeeper stands behind a counter, waves one hand to call customers over, then gestures at the goods in front."),
+    "town_tidy": (6, "A person stands at a waist high table and arranges small things on it with both hands, looking down."),
+    "town_sweep": (6, "A person sweeps the floor with a long broom held in both hands, brushing side to side, feet in place."),
+    "town_hammer": (6, "A blacksmith stands at an anvil and strikes it again and again with a hammer in the right hand."),
+    "town_sit": (6, "A person sits on a chair with hands resting on the knees, relaxed, looking around a little."),
+    "town_sit_talk": (6, "A person sits on a chair and talks to someone beside them, gesturing with one hand."),
+    "town_guard": (6, "A guard stands upright at attention with feet apart and looks slowly to the left and to the right."),
+    "town_pray": (6, "A person stands with palms pressed together in front of the chest, head bowed, praying quietly."),
+    "town_look": (6, "A person stands looking at goods on a table, leans forward a little, and rubs the chin in thought."),
+}
+PATHS = {"walk": (0, 1.5), "town_walk": (0, 1.2), "town_elder": (0, .75), "town_carry": (0, 1.1)}      # m/s along +x (his left) and +z (ahead). Faster paths make Kimodo surge and stop, so quicker steps run free and the game matches their pace
 def path(name, frames):
     if name not in PATHS: return None
     f = [0, *range(29, frames - 1, 30), frames - 1]; vx, vz = PATHS[name]; return [{"type": "root2d", "frame_indices": f, "smooth_root_2d": [[vx * i / 30, vz * i / 30] for i in f], "global_root_heading": [[1, 0]] * len(f)}]
@@ -60,8 +78,10 @@ def guide(name, soma, model):
 def attack(pipe, name, seed, takes, steps):
     import numpy as np; pipe.warmup(); e = pipe.encoder.encode({**ATTACKS, **STANCES}[name][0]); return [pipe.soma.decode(m, pipe.motion.stats) for m in pipe.motion.sample(np.stack([e] * takes), seconds(name), steps, seed, guide(name, pipe.soma, pipe.motion), 0.)]
 def main():
-    a = sys.argv[1:]; opt = lambda k, d: int(a[a.index(k) + 1]) if k in a else d; out = os.path.abspath(a[0]); os.makedirs(out, exist_ok=True); takes, steps, first = opt("--takes", 4), opt("--steps", 30), opt("--from", 0)
-    names = [n for i, n in enumerate(a[1:], 1) if not n.startswith("--") and not a[i - 1].startswith("--")] or [*CATALOG, *STANCES, *ATTACKS]; os.chdir(os.path.join(os.path.dirname(os.path.dirname(sys.executable)), ".."))
+    a = sys.argv[1:]; town = "--town" in a
+    if town: a.remove("--town"); CATALOG.update(TOWN)
+    opt = lambda k, d: int(a[a.index(k) + 1]) if k in a else d; out = os.path.abspath(a[0]); os.makedirs(out, exist_ok=True); takes, steps, first = opt("--takes", 4), opt("--steps", 30), opt("--from", 0)
+    names = [n for i, n in enumerate(a[1:], 1) if not n.startswith("--") and not a[i - 1].startswith("--")] or ([*TOWN] if town else [*CATALOG, *STANCES, *ATTACKS]); os.chdir(os.path.join(os.path.dirname(os.path.dirname(sys.executable)), ".."))
     import numpy as np; from kimodo_mlx import Pipeline
     pipe = Pipeline(text_encoder="qwen"); lengths = {}
     save = lambda n, seed, c: np.savez_compressed(f"{out}/{n}_{seed}.npz", fps=30., **{k: c[k] for k in ("posed_joints", "global_rot_mats", "root_positions", "foot_contacts", "global_root_heading")})

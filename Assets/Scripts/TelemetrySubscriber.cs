@@ -19,6 +19,10 @@ namespace Emberstep
         bool _hudOpen;
         bool _pauseOverlayOpen;
         bool _duelOpen;
+        string _ward;          // the ward phase that is open
+        string _wardAhead;     // the ward the hero has just stepped into
+        float _wardSince;
+        const float WardSettle = 2f; // seconds in a ward before it counts, so street corners don't flicker
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -127,9 +131,28 @@ namespace Emberstep
             }
         }
 
+        void Update()
+        {
+            if (!_hudOpen || _pauseOverlayOpen || _duelOpen || PlayerController3D.Hero == null) return;
+            string ward = TownLife.WardAt(PlayerController3D.Hero.transform.position);
+            if (ward != _wardAhead) { _wardAhead = ward; _wardSince = Time.time; }
+            if (ward == _ward || (_ward != null && Time.time - _wardSince < WardSettle)) return;
+            CloseWard(Outcome.Completed);
+            _ward = ward;
+            Events.EnterPhase("phase_ward_" + ward);
+        }
+
+        void CloseWard(Outcome outcome)
+        {
+            if (_ward == null) return;
+            _ward = null;
+            Events.ExitPhase(outcome);
+        }
+
         void OnDuelStarted(Fighter duelist)
         {
             if (_duelOpen || !_hudOpen) return;
+            CloseWard(Outcome.Completed); // reopens by itself once the duel is over
             _duelOpen = true;
             Events.EnterPhase(duelist.Weapon.DuelPhaseId);
         }
@@ -188,6 +211,7 @@ namespace Emberstep
         void CloseGameplayStack(Outcome outcome)
         {
             CloseDuel(outcome);
+            CloseWard(outcome);
             if (_hudOpen)
             {
                 _hudOpen = false;

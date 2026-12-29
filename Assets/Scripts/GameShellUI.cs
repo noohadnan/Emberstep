@@ -40,6 +40,17 @@ namespace Emberstep
         float _calloutUntil;
         Color _calloutColor;
 
+        GameObject _compassBar;
+        TextMeshProUGUI _compassText;
+        CanvasGroup _districtToastGroup;
+        TextMeshProUGUI _districtToastTitle;
+        TextMeshProUGUI _districtToastSub;
+        string _currentDistrict = "";
+        float _districtToastAge = 99f;
+
+        public string CurrentDistrictName => _currentDistrict;
+        public string CompassDisplayText => _compassText != null ? _compassText.text : "";
+
         float _displayedBarFill;
         float _targetBarFill;
         Coroutine _fadeRoutine;
@@ -141,6 +152,72 @@ namespace Emberstep
             float left = _calloutUntil - Time.unscaledTime;
             _callout.color = Palette.WithAlpha(_calloutColor, Mathf.Clamp01(left * 3f));
             _callout.rectTransform.localScale = Vector3.one * (1f + 0.25f * Mathf.Clamp01((left - 0.75f) * 6f));
+            RefreshDistrictHud(hero.transform.position, _foeBar.activeSelf);
+        }
+
+        void RefreshDistrictHud(Vector3 heroPos, bool inDuel)
+        {
+            if (_compassBar != null && _compassBar.activeSelf == inDuel)
+                _compassBar.SetActive(!inDuel);
+
+            var (district, subtitle) = GetDistrict(heroPos);
+            if (district != _currentDistrict)
+            {
+                bool first = string.IsNullOrEmpty(_currentDistrict);
+                _currentDistrict = district;
+                if (!first || !inDuel)
+                {
+                    if (_districtToastTitle != null) _districtToastTitle.text = district;
+                    if (_districtToastSub != null) _districtToastSub.text = subtitle;
+                    _districtToastAge = 0f;
+                }
+            }
+
+            if (_compassText != null)
+            {
+                var cam = Camera.main;
+                string dir = cam != null ? CompassHeading(cam.transform.eulerAngles.y) : "N";
+                _compassText.text = $"{dir}  ·  {district}";
+            }
+
+            if (_districtToastGroup != null)
+            {
+                if (_districtToastAge < 3.0f)
+                {
+                    _districtToastAge += Time.unscaledDeltaTime;
+                    float a = 0f;
+                    if (_districtToastAge < 0.35f) a = _districtToastAge / 0.35f;
+                    else if (_districtToastAge < 2.35f) a = 1f;
+                    else if (_districtToastAge < 2.95f) a = 1f - (_districtToastAge - 2.35f) / 0.6f;
+                    _districtToastGroup.alpha = inDuel ? 0f : Mathf.Clamp01(a);
+                }
+                else
+                {
+                    _districtToastGroup.alpha = 0f;
+                }
+            }
+        }
+
+        static string CompassHeading(float yawDeg)
+        {
+            string[] dirs = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+            int idx = Mathf.RoundToInt(Mathf.Repeat(yawDeg, 360f) / 45f) % 8;
+            return dirs[idx];
+        }
+
+        public static (string name, string subtitle) GetDistrict(Vector3 pos)
+        {
+            float x = pos.x, z = pos.z;
+            float r = Mathf.Sqrt(x * x + z * z);
+            if (r < 17f) return ("CRIMSON PLAZA", "CENTRAL DUEL COURT");
+            if (x < -17f && Mathf.Abs(z) < 25f) return ("MAPLE GRAND BAZAAR", "WEST MARKET QUARTER");
+            if (z > 17f && Mathf.Abs(x) < 28f) return ("GRAND SHRINE TERRACE", "NORTH PAGODA PRECINCT");
+            if (x > 17f && Mathf.Abs(z) < 24f) return ("MARTIAL DOJO QUARTER", "EAST GARRISON & FORGE");
+            if (z < -17f && Mathf.Abs(x) < 26f) return ("TEAHOUSE GARDENS", "SOUTH PROMENADE");
+            if (x < 0f && z >= 0f) return ("OLD TOWN — NW LANES", "RESIDENTIAL QUARTER");
+            if (x >= 0f && z >= 0f) return ("OLD TOWN — NE LANES", "RESIDENTIAL QUARTER");
+            if (x < 0f && z < 0f) return ("OLD TOWN — SW LANES", "RESIDENTIAL QUARTER");
+            return ("OLD TOWN — SE LANES", "RESIDENTIAL QUARTER");
         }
 
         static void Slide(Image bar, float target) => bar.fillAmount = Mathf.Lerp(bar.fillAmount, target, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
@@ -319,14 +396,14 @@ namespace Emberstep
             _comboBarFill.raycastTarget = false;
 
             // Bottom-center controls legend (never overlaps top-left stats or top-right buttons)
-            var controlsBar = CreateRect("ControlsLegend", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(1500f, 40f));
+            var controlsBar = CreateRect("ControlsLegend", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(1740f, 40f));
             var cbImg = controlsBar.AddComponent<Image>();
             cbImg.sprite = SpriteFactory.UiBox;
             cbImg.type = Image.Type.Sliced;
             cbImg.color = Palette.WithAlpha(Palette.UiPanel, 0.78f);
             cbImg.raycastTarget = false;
 
-            var legend = CreateText("LegendText", controlsBar.transform, "WASD MOVE  ·  SPACE JUMP  ·  J / LMB LIGHT  ·  K HEAVY  ·  L / RMB GUARD, TAP TO PARRY  ·  SHIFT DODGE  ·  TAB LOCK ON  ·  F ART  ·  H HEAL  ·  1-4 / Q WEAPON", 16, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            var legend = CreateText("LegendText", controlsBar.transform, "WASD MOVE  ·  MOUSE LOOK  ·  SPACE JUMP  ·  J / LMB LIGHT  ·  K HEAVY  ·  L / RMB GUARD/PARRY  ·  SHIFT DODGE  ·  TAB LOCK ON  ·  F ART  ·  H HEAL  ·  1-4 / Q WEAPON", 16, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
             legend.rectTransform.anchorMin = Vector2.zero; legend.rectTransform.anchorMax = Vector2.one;
             legend.rectTransform.offsetMin = Vector2.zero; legend.rectTransform.offsetMax = Vector2.zero;
 
@@ -383,6 +460,26 @@ namespace Emberstep
             _callout = CreateText("Callout", parent, "", 30, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
             _callout.characterSpacing = 6f;
             Place(_callout.rectTransform, new Vector2(0f, 250f), new Vector2(1100f, 60f));
+
+            // Top-center Compass & District Bar (hides automatically during duels)
+            _compassBar = CreatePanel("CompassBar", parent, new Vector2(0.5f, 1f), new Vector2(0f, -26f), new Vector2(460f, 34f), Palette.WithAlpha(Palette.UiPanel, 0.78f)).gameObject;
+            _compassText = CreateText("CompassText", _compassBar.transform, "N  ·  CRIMSON PLAZA", 16, FontStyles.Bold, Palette.UiAccent, TextAlignmentOptions.Center);
+            _compassText.characterSpacing = 3f;
+            _compassText.rectTransform.anchorMin = Vector2.zero; _compassText.rectTransform.anchorMax = Vector2.one;
+            _compassText.rectTransform.offsetMin = Vector2.zero; _compassText.rectTransform.offsetMax = Vector2.zero;
+
+            // Sleek District Arrival Toast
+            var toastPanel = CreatePanel("DistrictToast", parent, new Vector2(0.5f, 1f), new Vector2(0f, -135f), new Vector2(620f, 84f), Palette.WithAlpha(Palette.UiPanel, 0.84f));
+            _districtToastGroup = toastPanel.gameObject.AddComponent<CanvasGroup>();
+            _districtToastGroup.alpha = 0f;
+            _districtToastGroup.blocksRaycasts = false;
+            _districtToastGroup.interactable = false;
+            _districtToastTitle = CreateText("DistrictTitle", toastPanel, "CRIMSON PLAZA", 32, FontStyles.Bold, Palette.UiAccent, TextAlignmentOptions.Center);
+            _districtToastTitle.characterSpacing = 5f;
+            Place(_districtToastTitle.rectTransform, new Vector2(0f, 14f), new Vector2(580f, 40f));
+            _districtToastSub = CreateText("DistrictSubtitle", toastPanel, "CENTRAL DUEL COURT", 14, FontStyles.Bold, Palette.UiTextSecondary, TextAlignmentOptions.Center);
+            _districtToastSub.characterSpacing = 4f;
+            Place(_districtToastSub.rectTransform, new Vector2(0f, -19f), new Vector2(580f, 22f));
 
             _lockMark = new GameObject("LockMark").AddComponent<SpriteRenderer>();
             _lockMark.sprite = SpriteFactory.UiBox;

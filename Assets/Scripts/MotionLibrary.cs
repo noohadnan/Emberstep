@@ -60,7 +60,7 @@ namespace Emberstep
         }
     }
 
-    /// <summary>Every baked movement, read once from Resources/Motion/moves. Nothing is generated while the game runs.</summary>
+    /// <summary>Every baked movement, read once from Resources/Motion. Nothing is generated while the game runs.</summary>
     public static class MotionLibrary
     {
         public const int JointCount = 23;
@@ -84,17 +84,25 @@ namespace Emberstep
         static void Load()
         {
             if (_clips != null) return;
-            var asset = Resources.Load<TextAsset>("Motion/moves");
+            var clips = new Dictionary<string, List<MotionClip>>();
+            Read("Motion/moves", clips);
+            Read("Motion/town", clips);   // the townsfolk's, baked by ArtSource/bake_town.py
+            _clips = clips;
+        }
+
+        static void Read(string file, Dictionary<string, List<MotionClip>> clips)
+        {
+            var asset = Resources.Load<TextAsset>(file);
+            if (asset == null) return;
             using var r = new BinaryReader(new MemoryStream(asset.bytes));
-            if (new string(r.ReadChars(4)) != "EMB1") throw new InvalidDataException("moves.bytes is not a motion file");
+            if (new string(r.ReadChars(4)) != "EMB1") throw new InvalidDataException(file + " is not a motion file");
             int joints = r.ReadInt32(), count = r.ReadInt32();
-            if (joints != JointCount) throw new InvalidDataException($"moves.bytes has {joints} joints, expected {JointCount}");
+            if (joints != JointCount) throw new InvalidDataException($"{file} has {joints} joints, expected {JointCount}");
             string Text() => new string(r.ReadChars(r.ReadByte()));
             Quaternion Turn() => new Quaternion(r.ReadInt16(), r.ReadInt16(), r.ReadInt16(), r.ReadInt16()).normalized;
             Vector3 Point() => new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
             Joints = new string[joints];
             for (int i = 0; i < joints; i++) Joints[i] = Text();
-            var clips = new Dictionary<string, List<MotionClip>>();
             for (int c = 0; c < count; c++)
             {
                 var clip = new MotionClip { Name = Text(), Frames = r.ReadInt32(), Fps = r.ReadSingle(), Loop = r.ReadInt32() != 0, Weapons = r.ReadInt32(), Start = r.ReadSingle(), End = r.ReadSingle(), Speed = r.ReadSingle() };
@@ -112,7 +120,6 @@ namespace Emberstep
                 if (!clips.TryGetValue(clip.Name, out var takes)) clips[clip.Name] = takes = new List<MotionClip>();
                 takes.Add(clip);
             }
-            _clips = clips;
         }
     }
 }
