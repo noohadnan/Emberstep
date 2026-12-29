@@ -25,7 +25,7 @@ namespace Emberstep
 
     /// <summary>
     /// Everything the hero and the duelist share: the rig, the carried weapon, attack playback, health, guard,
-    /// parries, staggers and ground movement. HeroPose bends the body around whatever this class does with the weapon.
+    /// parries, staggers and ground movement. HeroPose plays the generated movement that fits whatever this class is doing.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public abstract class Fighter : MonoBehaviour, IStrikeTarget
@@ -43,15 +43,8 @@ namespace Emberstep
         [SerializeField] protected float gravity = -19f;
         [SerializeField] protected float arenaRadius = 12.0f;
 
-        [Header("Procedural Motion Tunables")]
-        [SerializeField] float stepFreq = 2.6f;
-        [SerializeField] float bobAmp = 0.05f;
-
         [Header("Articulated Rig References")]
         [SerializeField] protected Transform visualRoot;
-        [SerializeField] protected Transform torso;
-        [SerializeField] Transform scarfSeg1;
-        [SerializeField] Transform scarfSeg2;
         [SerializeField] protected Transform swordPivot;
         [SerializeField] protected Transform offhandPivot;
         [SerializeField] TrailRenderer swordTrail;
@@ -59,9 +52,8 @@ namespace Emberstep
 
         protected CharacterController _cc;
         protected Vector3 _velocity, _drive, _push, _stride;
-        protected float _squashTimer;
         protected int _serial;
-        float _gaitBlend, _gaitPhase, _scarfLagYaw, _guardWait, _flash;
+        float _guardWait, _flash;
         bool _wasGrounded;
         Renderer[] _skins;
         MaterialPropertyBlock _block;
@@ -80,9 +72,16 @@ namespace Emberstep
         public bool Attacking => CurrentAction == HeroActionState.LightMelee || CurrentAction == HeroActionState.HeavyMelee;
         public bool Free => CurrentAction == HeroActionState.Idle || CurrentAction == HeroActionState.Run || CurrentAction == HeroActionState.Block;
         public bool IsGrounded => _cc != null && _cc.isGrounded;
-        public float GaitBlend => _gaitBlend;
-        public float GaitPhase => _gaitPhase;
-        public Vector2 GaitDirection { get; private set; } = Vector2.up;
+        /// <summary>Changes whenever an action starts or is cut short.</summary>
+        public int ActionSerial => _serial;
+        /// <summary>How long the current action lasts; for an attack, its wind-up.</summary>
+        public float ActionSeconds { get; protected set; }
+        /// <summary>0 to 1 through the wind-up or the swing.</summary>
+        public float PhaseProgress { get; private set; }
+        /// <summary>0 on leaving the ground, 1 on landing.</summary>
+        public float AirProgress => Mathf.Clamp01(0.5f - _velocity.y / 11.6f);
+        public Vector3 LocalStride => transform.InverseTransformDirection(Vector3.ProjectOnPlane(_stride, Vector3.up));
+        public Vector3 LocalDrive => transform.InverseTransformDirection(_drive);
         public Transform VisualRoot => visualRoot != null ? visualRoot : transform;
         public Transform SwordPivot => swordPivot;
         public Transform OffhandPivot => offhandPivot;
@@ -97,7 +96,7 @@ namespace Emberstep
         protected virtual void Awake()
         {
             _cc = GetComponent<CharacterController>();
-            _skins = GetComponentsInChildren<MeshRenderer>(true);
+            _skins = System.Array.FindAll(GetComponentsInChildren<Renderer>(true), r => r is SkinnedMeshRenderer || r is MeshRenderer);
             _block = new MaterialPropertyBlock();
             Health = maxHealth;
             Guard = maxGuard;
@@ -130,21 +129,13 @@ namespace Emberstep
             GuardBroken = false;
             if (m.Heavy) AudioSynthManager.Instance?.PlayHeavyWindup();
 
-            Vector3 p = swordPivot.localPosition, op = OffhandPosition;
-            Quaternion r = swordPivot.localRotation, or = OffhandRotation;
+            ActionSeconds = windup;
+            PhaseProgress = 0f;
             Transform aim = AimTarget(m.Range + m.Lunge + 1.2f);
             float swing = m.Swing * Mathf.Lerp(1f, Weapon.Heft, 0.8f), contact = swing * m.HitAt;
             for (float t = 0f; t < 1f; t += Time.deltaTime / Mathf.Max(0.01f, windup))
             {
-                float e = Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, t * 1.15f));
-                swordPivot.localPosition = Vector3.Lerp(p, m.P0, e);
-                swordPivot.localRotation = Quaternion.Slerp(r, Quaternion.Euler(m.R0), e);
-                if (Weapon.Dual)
-                {
-                    offhandPivot.localPosition = Vector3.Lerp(op, Mirror(m.P0), e);
-                    offhandPivot.localRotation = Quaternion.Slerp(or, MirrorRotation(m.R0), e);
-                }
-                LeanBody(m, 0f, e);
+                PhaseProgress = t;
                 float left = (1f - t) * windup;
                 if (left > 0.08f || windup < 0.2f) FaceToward(aim, 9f);
                 WindupTick(m, left + contact);
@@ -161,7 +152,7 @@ namespace Emberstep
             for (float t = 0f; t < 1f; t += Time.deltaTime / swing)
             {
                 _drive = transform.forward * (travel / swing * 1.5f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(t)));
-                PlaceSwing(m, t);
+                PhaseProgress = t;
                 while (landed < m.Hits && t >= m.HitAt + landed * 0.28f)
                 {
                     landed++;
@@ -171,7 +162,7 @@ namespace Emberstep
                 yield return null;
             }
             _drive = Vector3.zero;
-            PlaceSwing(m, 1f);
+            PhaseProgress = 1f;
             while (landed < m.Hits)
             {
                 landed++;
@@ -192,32 +183,6 @@ namespace Emberstep
                 yield return new WaitForSeconds(Mathf.Max(0f, recover - 0.07f));
             }
             EndAction();
-        }
-
-        void PlaceSwing(Move m, float t)
-        {
-            float e = Travel(m, t);
-            swordPivot.localPosition = Vector3.Lerp(m.P0, m.P1, e);
-            swordPivot.localRotation = Quaternion.Euler(Vector3.Lerp(m.R0, m.R1, e));
-            if (Weapon.Dual)
-            {
-                float late = Mathf.Clamp01((t - m.OffhandLag) / (1f - m.OffhandLag));
-                float o = Travel(m, late);
-                offhandPivot.localPosition = Mirror(Vector3.Lerp(m.P0, m.P1, o));
-                offhandPivot.localRotation = MirrorRotation(Vector3.Lerp(m.R0, m.R1, o));
-            }
-            LeanBody(m, e, 1f);
-        }
-
-        /// <summary>Steel has mass: it gathers speed, is fastest through the target, and carries past it.</summary>
-        static float Travel(Move m, float t) => m.Overhead && m.Heavy ? Mathf.Pow(t, 2.2f) : Mathf.SmoothStep(0f, 1f, Mathf.Pow(t, 1.15f));
-
-        void LeanBody(Move m, float e, float weight)
-        {
-            float pitch = m.Overhead ? Mathf.Lerp(-14f, 16f, e) : m.Thrust ? Mathf.Lerp(-4f, 14f, e) : 9f;
-            float yaw = m.Overhead ? 0f : Mathf.Lerp(m.R0.y, m.R1.y, e) * 0.22f;
-            visualRoot.localRotation = Quaternion.Slerp(visualRoot.localRotation, Quaternion.Euler(pitch, yaw, 0f), weight);
-            visualRoot.localPosition = Vector3.Lerp(visualRoot.localPosition, Vector3.zero, weight);
         }
 
         void Land(Move m)
@@ -340,6 +305,7 @@ namespace Emberstep
         {
             Interrupt();
             CurrentAction = state;
+            ActionSeconds = seconds;
             WeaponDrawn = true;
             StartCoroutine(Reacting(seconds));
         }
@@ -372,7 +338,7 @@ namespace Emberstep
             _velocity = _stride = Vector3.zero;
         }
 
-        // ---- Movement and carried-weapon motion ----------------------------------------------------------------
+        // ---- Movement ----------------------------------------------------------------
 
         protected void Motor(Vector3 wish)
         {
@@ -397,16 +363,9 @@ namespace Emberstep
 
             if (_cc.isGrounded && !_wasGrounded && _velocity.y <= 0f)
             {
-                _squashTimer = 0.12f;
                 FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
             }
             _wasGrounded = _cc.isGrounded;
-
-            if (_stride.sqrMagnitude > 0.04f)
-            {
-                Vector3 local = transform.InverseTransformDirection(_stride).normalized;
-                GaitDirection = Vector2.Lerp(GaitDirection, new Vector2(local.x, local.z), 1f - Mathf.Exp(-12f * Time.deltaTime));
-            }
         }
 
         protected void FaceToward(Transform target, float speed)
@@ -423,59 +382,13 @@ namespace Emberstep
 
         protected float FlatDistance(Transform t) => Vector3.ProjectOnPlane(t.position - transform.position, Vector3.up).magnitude;
 
-        /// <summary>Breathing, running bob, reactions, and where the weapon is carried whenever no attack owns it.</summary>
-        protected void UpdateProceduralMotion(float speedN)
+        protected void UpdateSecondary()
         {
-            float dt = Time.deltaTime;
-            _gaitBlend = Mathf.MoveTowards(_gaitBlend, speedN, dt * 4.5f);
-            _gaitPhase += dt * stepFreq * Mathf.PI * 2f * Mathf.Max(0.35f, _gaitBlend);
-            float sinGait = Mathf.Sin(_gaitPhase), breath = Mathf.Sin(Time.time * 2.6f);
-            bool down = CurrentAction == HeroActionState.Down;
-
-            float bobY = Mathf.Abs(sinGait) * bobAmp * _gaitBlend + breath * 0.018f * (1f - _gaitBlend);
-            visualRoot.localPosition = Vector3.Lerp(visualRoot.localPosition, down ? new Vector3(0f, 0.17f, 0.75f) : new Vector3(0f, bobY, 0f), 1f - Mathf.Exp(-dt * (down ? 7f : 40f)));
-
-            Vector3 scale = Vector3.one;
-            if (_squashTimer > 0f) scale = new Vector3(1.03f, 0.95f, 1.03f);
-            else if (!_cc.isGrounded && _velocity.y > 0.5f) scale = new Vector3(0.99f, 1.02f, 0.99f);
-            visualRoot.localScale = Vector3.Lerp(visualRoot.localScale, scale, dt * 16f);
-
-            Quaternion lean = Quaternion.Euler(8.5f * _gaitBlend * GaitDirection.y, 0f, sinGait * 2.5f * _gaitBlend - 7f * _gaitBlend * GaitDirection.x);
-            if (down) lean = Quaternion.Euler(-86f, 0f, 0f);
-            else if (CurrentAction == HeroActionState.Hurt) lean = Quaternion.Euler(-11f, 9f, 3f);
-            visualRoot.localRotation = Quaternion.Slerp(visualRoot.localRotation, lean, 1f - Mathf.Exp(-dt * (down ? 7f : 14f)));
-            if (torso != null) torso.localScale = new Vector3(1f - breath * 0.015f, 1f + breath * 0.025f, 1f);
-
-            WeaponPose pose = WeaponDrawn ? Weapon.Ready : Weapon.Rest;
-            float follow = 14f;
-            if (CurrentAction == HeroActionState.Block) { pose = Weapon.Guard; follow = 34f; }
-            else if (CurrentAction == HeroActionState.Hurt) pose.Rot.x -= 30f;
-            else if (CurrentAction == HeroActionState.Stagger || down) { pose.Pos += new Vector3(0.04f, -0.22f, 0f); pose.Rot.x = 118f; follow = 9f; }
-            pose.Rot.x += breath * 2f;
-            pose.Pos.y += WeaponDrawn ? Mathf.Abs(sinGait) * 0.03f * _gaitBlend : 0f;
-            float k = 1f - Mathf.Exp(-dt * follow);
-            swordPivot.localPosition = Vector3.Lerp(swordPivot.localPosition, pose.Pos, k);
-            swordPivot.localRotation = Quaternion.Slerp(swordPivot.localRotation, Quaternion.Euler(pose.Rot), k);
-            if (Weapon.Dual)
-            {
-                offhandPivot.localPosition = Vector3.Lerp(offhandPivot.localPosition, Mirror(pose.Pos), k);
-                offhandPivot.localRotation = Quaternion.Slerp(offhandPivot.localRotation, MirrorRotation(pose.Rot), k);
-            }
-        }
-
-        protected void UpdateSecondary(float speedN)
-        {
-            if (_squashTimer > 0f) _squashTimer -= Time.deltaTime;
             if (_flash > 0f)
             {
                 _flash -= Time.unscaledDeltaTime;
-                if (_flash <= 0f) foreach (var r in _skins) if (r != null) r.SetPropertyBlock(null); // HeroPose re-applies the joints this same frame
+                if (_flash <= 0f) foreach (var r in _skins) if (r != null) r.SetPropertyBlock(null);
             }
-            float flutter = Mathf.Sin(Time.time * (3.5f + speedN * 6f)) * (7f + speedN * 14f);
-            float trailPitch = 18f + speedN * 48f;
-            _scarfLagYaw = Mathf.Lerp(_scarfLagYaw, flutter, Time.deltaTime * 10f);
-            if (scarfSeg1 != null) scarfSeg1.localRotation = Quaternion.Euler(trailPitch, _scarfLagYaw, 0f);
-            if (scarfSeg2 != null) scarfSeg2.localRotation = Quaternion.Euler(trailPitch * 0.45f, _scarfLagYaw * 1.35f, 0f);
         }
 
         void Paint(Color emission)
@@ -509,9 +422,5 @@ namespace Emberstep
             trail.emitting = on;
         }
 
-        Vector3 OffhandPosition => offhandPivot != null ? offhandPivot.localPosition : Vector3.zero;
-        Quaternion OffhandRotation => offhandPivot != null ? offhandPivot.localRotation : Quaternion.identity;
-        static Vector3 Mirror(Vector3 p) => new Vector3(-p.x, p.y, p.z);
-        static Quaternion MirrorRotation(Vector3 e) => Quaternion.Euler(e.x, -e.y, -e.z);
     }
 }

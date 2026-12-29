@@ -57,11 +57,9 @@ namespace Emberstep
 
             Vector3 wish = Playing && Free && _awake ? _wish : Vector3.zero;
             if (Free && _awake) FaceToward(Hero.transform, 9f);
-            if (Playing) Motor(wish);
+            if (Playing) Motor(wish); else _stride = Vector3.zero;
             if (Free) CurrentAction = Time.time < _guardUntil ? HeroActionState.Block : _stride.sqrMagnitude > 0.2f ? HeroActionState.Run : HeroActionState.Idle;
-            float speedN = Vector3.ProjectOnPlane(_stride, Vector3.up).magnitude / 4.4f;
-            if (!Attacking) UpdateProceduralMotion(speedN);
-            UpdateSecondary(speedN);
+            UpdateSecondary();
         }
 
         void Wake()

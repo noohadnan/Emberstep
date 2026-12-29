@@ -199,14 +199,15 @@ def torso():
     m.export()
 
 BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "base")
+STYLE = 1.      # 1: the in-game stylised face, 0: the real human head untouched (build_rigged_hero.py lowers it)
 def head_warp(P, eye):
     """Pushes the realistic CC0 head (see extract_base_head.py) toward the game's style: bigger eyes, slimmer nose and mouth, tapered jaw."""
     P = P.copy(); sx = np.where(P[:, 0] < 0, -1, 1); Q = P * np.stack([sx, 1 + 0 * sx, 1 + 0 * sx], -1); st = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
     front = st(.045, .075, Q[:, 2]); g = np.exp(-(((Q[:, 0] - eye[0]) / .026) ** 2 + ((Q[:, 1] - eye[1]) / .021) ** 2) ** 1.5) * front; d = Q - eye; Q += d * g[:, None] * A(.20, .27, .20); Q[:, 1] += .0020 * np.clip(d[:, 0] / .017, -1.2, 1.2) * g; Q[:, 2] -= .0024 * g
-    Q[:, 0] *= 1 - .20 * np.exp(-((P[:, 1] + .046) / .026) ** 2) * st(.040, .020, Q[:, 0]) * st(.080, .100, P[:, 2]); Q[:, 0] *= 1 - .13 * np.exp(-((P[:, 1] + .092) / .016) ** 2) * st(.060, .030, Q[:, 0]) * front; Q[:, 0] *= 1 - .07 * st(-.055, -.125, P[:, 1]) * st(-.02, .03, P[:, 2]); return Q * np.stack([sx, 1 + 0 * sx, 1 + 0 * sx], -1)
+    Q[:, 0] *= 1 - .20 * np.exp(-((P[:, 1] + .046) / .026) ** 2) * st(.040, .020, Q[:, 0]) * st(.080, .100, P[:, 2]); Q[:, 0] *= 1 - .13 * np.exp(-((P[:, 1] + .092) / .016) ** 2) * st(.060, .030, Q[:, 0]) * front; Q[:, 0] *= 1 - .07 * st(-.055, -.125, P[:, 1]) * st(-.02, .03, P[:, 2]); return P + STYLE * (Q * np.stack([sx, 1 + 0 * sx, 1 + 0 * sx], -1) - P)
 def head():
     from mathutils.bvhtree import BVHTree; from mathutils import Vector
-    m = Fine("Hero_Head", 82); rng = m.rng; j = lambda k: (rng.random() - .5) * k; D = np.load(os.path.join(BASE, "hero_head.npz")); P0, F, eye, er = D["P"].astype(float), D["F"], D["eye"], float(D["r"][0]) * 1.20
+    m = Fine("Hero_Head", 82); rng = m.rng; j = lambda k: (rng.random() - .5) * k; D = np.load(os.path.join(BASE, "hero_head.npz")); P0, F, eye, er = D["P"].astype(float), D["F"], D["eye"], float(D["r"][0]) * (1 + .20 * STYLE)
     c0 = P0[F].mean(1); F = F[~((c0[:, 1] < -.150) & (np.hypot(c0[:, 0], c0[:, 2] + .02) > .098))]; u, inv = np.unique(F, return_inverse=True); P0, F = P0[u], inv.reshape(F.shape)      # shoulders are hidden by the scarf
     ang = lambda q: np.degrees(np.arctan2(np.abs(q[..., 0]), q[..., 2] + .030)); line = lambda q: np.interp(ang(q), [0, 22, 40, 52, 62, 70, 76, 84, 112, 122, 134, 180], [.078, .086, .080, .062, .036, .014, .006, .024, .024, -.030, -.078, -.090]); hairy = lambda q: (q[..., 1] > line(q)) & ~((np.abs(q[..., 0]) > .0935) & (q[..., 1] < .020))      # natural hairline: temples, sideburns, round the ears, nape
     P = head_warp(P0, eye); fn = np.cross(P[F[:, 2]] - P[F[:, 0]], P[F[:, 3]] - P[F[:, 1]]); N = np.zeros_like(P); [np.add.at(N, F[:, k], fn) for k in range(4)]; N = nrm(N); N = N * np.sign((N * (P - A(0, -.02, -.02))).sum()); T = BVHTree.FromPolygons(P.tolist(), F.tolist())

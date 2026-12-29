@@ -275,21 +275,40 @@ public static class AssembleCourtyard
         var hero = scene.GetRootGameObjects().First(g => g.name == "Hero3D").transform;
         var dummy = scene.GetRootGameObjects().First(g => g.name == "TrainingDummy3D").transform;
         var rig = new (Transform root, string pivot, string model)[] {
-            (hero, "Torso", "Hero_Torso"), (hero, "Head", "Hero_Head"), (hero, "LeftArm", "Hero_ArmL"), (hero, "RightArm", "Hero_ArmR"), (hero, "LeftLeg", "Hero_LegL"), (hero, "RightLeg", "Hero_LegR"),
-            (hero, "LeftArm", "Hero_HandOpenL"), (hero, "LeftArm", "Hero_HandGripL"), (hero, "RightArm", "Hero_HandOpenR"), (hero, "RightArm", "Hero_HandGripR"),
-            (hero, "ScarfSeg1", "Hero_Scarf1"), (hero, "ScarfSeg2", "Hero_Scarf2"), (hero, "SwordPivot", "Hero_Sword"), (dummy, "WobblePivot", "Dummy_Body"), (dummy, "TrainingDummy3D", "Dummy_Base") };
+            (hero, "SwordPivot", "Hero_Sword"), (dummy, "WobblePivot", "Dummy_Body"), (dummy, "TrainingDummy3D", "Dummy_Base") };
         var cleared = new System.Collections.Generic.HashSet<Transform>();
         foreach (var (root, pivot, model) in rig)
         {
             var p = root.GetComponentsInChildren<Transform>(true).First(t => t.name == pivot);
             if (cleared.Add(p)) foreach (var old in p.Cast<Transform>().Where(t => t.GetComponent<MeshRenderer>()).ToArray()) Object.DestroyImmediate(old.gameObject);
             var go = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(CharacterRoot + "Models/" + model + ".fbx"), p);
-            go.name = model; go.transform.localPosition = model == "Hero_Head" ? new Vector3(0, -.035f, .012f) : Vector3.zero; go.transform.localRotation = Quaternion.identity; go.transform.localScale = Vector3.one;
+            go.name = model; go.transform.localPosition = Vector3.zero; go.transform.localRotation = Quaternion.identity; go.transform.localScale = Vector3.one;
         }
         if (!hero.GetComponent<Emberstep.HeroPose>()) hero.gameObject.AddComponent<Emberstep.HeroPose>();
-        foreach (var r in hero.GetComponentsInChildren<MeshRenderer>(true)) if (r.name.Contains("HandGrip")) r.enabled = false; // HeroPose swaps these in when the sword is drawn
+        Body(hero, "Hero");
         EditorSceneManager.MarkSceneDirty(scene);
         return "characters placed";
+    }
+
+    /// <summary>Puts the skinned character under VisualRoot, in place of any body already there. HeroPose drives its bones.</summary>
+    static void Body(Transform fighter, string who)
+    {
+        var root = fighter.Find("VisualRoot");
+        foreach (var part in new[] { "Torso", "LeftLeg", "RightLeg", "Body" }) { var old = root.Find(part); if (old) Object.DestroyImmediate(old.gameObject); }
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(CharacterRoot + "Rigged/" + who + "_Rigged.fbx"), root);
+        go.name = "Body"; go.transform.localPosition = Vector3.zero; go.transform.localRotation = Quaternion.identity; go.transform.localScale = Vector3.one; go.transform.SetSiblingIndex(0);
+        foreach (var t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = fighter.gameObject.layer;
+        go.GetComponent<Animator>().enabled = false; // for playing clips; the game poses the bones itself
+    }
+
+    /// <summary>Only changes the two fighters' bodies in the open game scene, and saves it.</summary>
+    public static string SwapBodies()
+    {
+        var scene = EditorSceneManager.GetActiveScene();
+        if (scene.path != "Assets/GameDev.unity" || EditorApplication.isPlaying) return "Open Assets/GameDev.unity in Edit Mode first";
+        foreach (var (fighter, who) in new[] { ("Hero3D", "Hero"), ("Duelist3D", "Duelist") }) Body(scene.GetRootGameObjects().First(g => g.name == fighter).transform, who);
+        EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+        return "bodies swapped";
     }
 
     static Transform Group(Transform p, string n) { var g = new GameObject(n).transform; g.SetParent(p, false); return g; }
@@ -416,21 +435,18 @@ public static class AssembleCourtyard
         foe = Object.Instantiate(hero); foe.name = "Duelist3D"; foe.transform.SetPositionAndRotation(new Vector3(0f, 0.05f, 9f), Quaternion.Euler(0f, 180f, 0f));
         Object.DestroyImmediate(foe.GetComponent<Emberstep.HeroPose>()); Object.DestroyImmediate(foe.GetComponent<Emberstep.PlayerController3D>());
         var duelist = foe.AddComponent<Emberstep.Duelist3D>(); foe.AddComponent<Emberstep.HeroPose>();
-        var r = foe.transform.Find("VisualRoot"); var t = r.Find("Torso"); var scarf = t.Find("ScarfSeg1"); var fp = r.Find("SwordPivot"); var fo = r.Find("OffhandPivot");
-        Link(duelist, ("visualRoot", r), ("torso", t), ("scarfSeg1", scarf), ("scarfSeg2", scarf.Find("ScarfSeg2")), ("swordPivot", fp), ("offhandPivot", fo),
+        var r = foe.transform.Find("VisualRoot"); Body(foe.transform, "Duelist"); var fp = r.Find("SwordPivot"); var fo = r.Find("OffhandPivot");
+        Link(duelist, ("visualRoot", r), ("swordPivot", fp), ("offhandPivot", fo),
             ("swordTrail", fp.Find("BladeTrailTip").GetComponent<TrailRenderer>()), ("offhandTrail", fo.Find("BladeTrailTip").GetComponent<TrailRenderer>()));
         var so2 = new SerializedObject(duelist); so2.FindProperty("maxHealth").floatValue = 340f; so2.FindProperty("maxGuard").floatValue = 100f; so2.FindProperty("guardRegen").floatValue = 13f; so2.FindProperty("guardRegenDelay").floatValue = 2.2f; so2.ApplyModifiedPropertiesWithoutUndo();
-        var mask = Model("Hero_WarMask", t.Find("Head")); mask.transform.localPosition = new Vector3(0, -.035f, .012f);
 
         var tints = new Dictionary<string, string> { { "Hero_Haori", "#5B6C9C" }, { "Hero_Lining", "#2C5E6A" }, { "Hero_Tunic", "#1C1C28" }, { "Hero_Scarf", "#CFC6B4" }, { "Hero_Pants", "#23222E" }, { "Hero_Hair", "#B9BCD0" }, { "Hero_Leather", "#3A2C38" }, { "Hero_Wrap", "#8E8798" }, { "Hero_Steel", "#4A3038" } };
-        var swap = new Dictionary<Material, Material>();
         foreach (var pair in tints)
         {
             var from = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath(pair.Key)); string path = CharacterRoot + "Materials/" + pair.Key.Replace("Hero_", "Duelist_") + ".mat";
             var m = AssetDatabase.LoadAssetAtPath<Material>(path); if (!m) { m = new Material(from); AssetDatabase.CreateAsset(m, path); } else m.CopyPropertiesFromMaterial(from);
-            ColorUtility.TryParseHtmlString(pair.Value, out var c); m.SetColor("_BaseColor", c); EditorUtility.SetDirty(m); swap[from] = m;
+            ColorUtility.TryParseHtmlString(pair.Value, out var c); m.SetColor("_BaseColor", c); EditorUtility.SetDirty(m);
         }
-        foreach (var x in foe.GetComponentsInChildren<Renderer>(true)) if (!x.transform.IsChildOf(fp) && !x.transform.IsChildOf(fo)) x.sharedMaterials = x.sharedMaterials.Select(m => m && swap.TryGetValue(m, out var n) ? n : m).ToArray();
 
         var cam = Object.FindAnyObjectByType<Unity.Cinemachine.CinemachineOrbitalFollow>();
         cam.Radius = 4.7f; cam.TargetOffset = new Vector3(.45f, .30f, 0f); cam.VerticalAxis.Value = 13f; cam.VerticalAxis.Center = 13f; EditorUtility.SetDirty(cam);

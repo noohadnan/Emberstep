@@ -259,8 +259,8 @@ namespace Emberstep
             if (!Playing)
             {
                 _want = Want.None;
-                UpdateProceduralMotion(0f);
-                UpdateSecondary(0f);
+                _stride = Vector3.zero;
+                UpdateSecondary();
                 return;
             }
 
@@ -306,8 +306,7 @@ namespace Emberstep
                 CurrentAction = !_cc.isGrounded ? HeroActionState.Jump : speedN > 0.1f ? HeroActionState.Run : HeroActionState.Idle;
             if (target != null) _lastFight = Time.time;
             if (Free) WeaponDrawn = Time.time - _lastFight < SheatheAfter;
-            if (!Attacking && CurrentAction != HeroActionState.Roll) UpdateProceduralMotion(speedN);
-            UpdateSecondary(CurrentAction == HeroActionState.Roll || CurrentAction == HeroActionState.Step ? 1.5f : speedN);
+            UpdateSecondary();
         }
 
         Vector3 GetCameraRelativeDirection(Vector2 input)
@@ -439,6 +438,7 @@ namespace Emberstep
         IEnumerator Sidestep()
         {
             CurrentAction = HeroActionState.Step;
+            ActionSeconds = stepDuration;
             Exert(DodgeCost);
             _lastFight = Time.time;
             AudioSynthManager.Instance?.PlayDodgeRoll();
@@ -460,6 +460,7 @@ namespace Emberstep
         IEnumerator Roll()
         {
             CurrentAction = HeroActionState.Roll;
+            ActionSeconds = rollDuration;
             Exert(DodgeCost);
             AudioSynthManager.Instance?.PlayDodgeRoll();
             FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
@@ -472,13 +473,8 @@ namespace Emberstep
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / rollDuration);
                 if (t > 0.65f) Invulnerable = false;
-                visualRoot.localPosition = new Vector3(0f, 0.45f + Mathf.Sin(t * Mathf.PI) * 0.25f, 0f);
-                visualRoot.localRotation = Quaternion.Euler(360f * t, 0f, 0f);
                 yield return null;
             }
-            visualRoot.localPosition = Vector3.zero;
-            visualRoot.localRotation = Quaternion.identity;
-            _squashTimer = 0.10f;
             _rollCooldownTimer = rollCooldown;
             EndAction();
         }
@@ -496,13 +492,9 @@ namespace Emberstep
             CurrentAction = HeroActionState.HeavyMelee;
             WeaponDrawn = true;
             AudioSynthManager.Instance?.PlayHeavyWindup();
-            Vector3 p = swordPivot.localPosition;
-            Quaternion r = swordPivot.localRotation;
             for (float t = 0f; t < 1f; t += Time.deltaTime / 0.14f)
             {
                 _velocity.y = Mathf.Max(_velocity.y, 0.3f);
-                swordPivot.localPosition = Vector3.Lerp(p, new Vector3(0f, 1.30f, 0.12f), t);
-                swordPivot.localRotation = Quaternion.Slerp(r, Quaternion.Euler(-120f, 0f, 0f), t);
                 FaceToward(AimTarget(6f), 20f);
                 yield return null;
             }
@@ -516,15 +508,16 @@ namespace Emberstep
             var slam = Weapon.Heavy;
             yield return Attack(new Move
             {
-                P0 = new Vector3(0f, 1.30f, 0.12f), R0 = new Vector3(-90f, 0f, 0f), P1 = new Vector3(0f, 1.20f, 0.52f), R1 = new Vector3(104f, 0f, 0f),
+                Clip = Weapon.MotionId + "_over", Falling = true,
                 Windup = 0.01f, Swing = 0.10f, Recover = 0.28f, HitAt = 0.5f, Range = Weapon.Lights[0].Range + 0.7f, Arc = 110f, Lunge = 0.6f,
-                Damage = Mathf.RoundToInt(slam.Damage * 0.85f), GuardDamage = slam.GuardDamage + 10f, Heavy = true, Slam = true, Armored = true, OffhandLag = 0f
+                Damage = Mathf.RoundToInt(slam.Damage * 0.85f), GuardDamage = slam.GuardDamage + 10f, Heavy = true, Slam = true, Armored = true
             }, 0.01f, 0.28f);
         }
 
         IEnumerator Heal()
         {
             CurrentAction = HeroActionState.Heal;
+            ActionSeconds = 1.35f;
             yield return new WaitForSeconds(0.9f);
             Flasks--;
             Health = Mathf.Min(maxHealth, Health + flaskHeal);
