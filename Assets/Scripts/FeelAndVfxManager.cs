@@ -154,10 +154,12 @@ namespace Emberstep
 
         IEnumerator AnimateDamage(GameObject go, TextMeshPro tmp, Vector3 start, Color baseCol)
         {
-            yield return Ease.Tween(0.58f, t =>
+            yield return Ease.Tween(0.62f, t =>
             {
                 if (go == null) return;
-                go.transform.position = start + Vector3.up * (0.9f * t);
+                go.transform.position = start + Vector3.up * (1.05f * t);
+                if (Camera.main != null)
+                    go.transform.rotation = Quaternion.LookRotation(go.transform.position - Camera.main.transform.position);
                 tmp.color = Palette.WithAlpha(baseCol, 1f - t);
             }, Ease.OutCubic, unscaled: false);
             if (go != null) Destroy(go);
@@ -197,36 +199,36 @@ namespace Emberstep
         {
             var go = new GameObject(name);
             go.transform.SetParent(transform, false);
-            go.transform.position = new Vector3(4f, 9.5f, 0f);
+            go.transform.position = new Vector3(0f, 10.5f, 0f);
             var ps = go.AddComponent<ParticleSystem>();
             var main = ps.main;
             main.loop = true;
             main.playOnAwake = true;
-            main.maxParticles = 32;
+            main.maxParticles = 45;
             main.startLifetime = 8.5f;
-            main.startSize = 0.22f;
-            main.startSpeed = 0.65f;
-            main.gravityModifier = 0.06f;
+            main.startSize = 0.28f;
+            main.startSpeed = 0.75f;
+            main.gravityModifier = 0.05f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
 
             var grad = new Gradient();
             grad.SetKeys(
                 new[] { new GradientColorKey(Palette.LeafBright, 0f), new GradientColorKey(Palette.LeafMid, 1f) },
-                new[] { new GradientAlphaKey(0.9f, 0f), new GradientAlphaKey(0.9f, 1f) });
+                new[] { new GradientAlphaKey(0.92f, 0f), new GradientAlphaKey(0.92f, 1f) });
             main.startColor = new ParticleSystem.MinMaxGradient(grad);
 
             var em = ps.emission;
-            em.rateOverTime = 3.5f;
+            em.rateOverTime = 5.0f;
 
             var sh = ps.shape;
             sh.shapeType = ParticleSystemShapeType.Box;
-            sh.scale = new Vector3(34f, 1.5f, 0.1f);
+            sh.scale = new Vector3(28f, 1.5f, 28f);
 
             var vel = ps.velocityOverLifetime;
             vel.enabled = true;
             vel.x = new ParticleSystem.MinMaxCurve(-0.85f);
-            vel.y = new ParticleSystem.MinMaxCurve(-0.55f);
-            vel.z = new ParticleSystem.MinMaxCurve(0f);
+            vel.y = new ParticleSystem.MinMaxCurve(-0.65f);
+            vel.z = new ParticleSystem.MinMaxCurve(0.45f);
 
             ConfigureRenderer(go, 14, SpriteFactory.LeafPetal.texture);
             ps.Play();

@@ -144,7 +144,7 @@ namespace Emberstep
             if (canvas == null) canvas = gameObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceCamera;
             canvas.worldCamera = Camera.main;
-            canvas.planeDistance = 5f;
+            canvas.planeDistance = 1.5f;
             canvas.sortingOrder = 100;
 
             var scaler = GetComponent<CanvasScaler>();
@@ -249,7 +249,7 @@ namespace Emberstep
             cbImg.color = Palette.WithAlpha(Palette.UiPanel, 0.78f);
             cbImg.raycastTarget = false;
 
-            var legend = CreateText("LegendText", controlsBar.transform, "A/D MOVE  ·  SPACE JUMP  ·  SHIFT ROLL  ·  J / LMB LIGHT  ·  K / RMB HEAVY", 16, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            var legend = CreateText("LegendText", controlsBar.transform, "WASD MOVE  ·  SPACE JUMP  ·  SHIFT ROLL  ·  J / LMB LIGHT  ·  K / RMB HEAVY", 16, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
             legend.rectTransform.anchorMin = Vector2.zero; legend.rectTransform.anchorMax = Vector2.one;
             legend.rectTransform.offsetMin = Vector2.zero; legend.rectTransform.offsetMax = Vector2.zero;
 
