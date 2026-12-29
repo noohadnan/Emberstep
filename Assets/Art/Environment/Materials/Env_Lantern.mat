@@ -47,6 +47,7 @@ Material:
     - _EdgeWear: 0
     - _EmissionFromMap: 1
     - _GroundGrime: 0
+    - _JointTwist: 0
     - _LayerAmount: 0
     - _LayerScale: 1
     - _LayerVertex: 0
@@ -60,6 +61,8 @@ Material:
     m_Colors:
     - _BaseColor: {r: 1, g: 0.89411765, b: 0.83137256, a: 1}
     - _EmissionColor: {r: 1.1, g: 0.5020522, b: 0.2795674, a: 1.1}
+    - _JointA: {r: 0, g: 0, b: 0, a: 0.05}
+    - _JointB: {r: 0, g: 0, b: 0, a: 0.03}
     - _MossColor: {r: 0.43999997, g: 0.4699999, b: 0.26999995, a: 1}
     - _RimColor: {r: 1, g: 0.9, b: 0.82, a: 1}
     - _ShadowTint: {r: 0.52156866, g: 0.50980395, b: 0.57254905, a: 1}

@@ -72,6 +72,8 @@ namespace Emberstep
 
         public HeroActionState CurrentAction { get; private set; } = HeroActionState.Idle;
         public bool IsGrounded => _cc != null && _cc.isGrounded;
+        public float GaitBlend => _gaitBlend;
+        public float GaitPhase => _gaitPhase;
         public Transform VisualRoot => visualRoot != null ? visualRoot : transform;
 
         void Awake()

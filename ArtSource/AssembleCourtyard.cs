@@ -29,7 +29,7 @@ public static class AssembleCourtyard
             ti.textureType = TextureImporterType.Default;
             ti.sRGBTexture = n != "T_Breakup";
             ti.mipmapEnabled = true;
-            ti.maxTextureSize = 2048;
+            ti.maxTextureSize = n == "T_HeroHaori" ? 4096 : 2048;
             ti.npotScale = TextureImporterNPOTScale.None;
             ti.filterMode = FilterMode.Trilinear;
             ti.anisoLevel = 8;
@@ -135,12 +135,12 @@ public static class AssembleCourtyard
         Mat("Env_StrawCard", "T_StrawTuft", "#FFF0D0", 0.3f, true, 0.03f, 0.3f);
         // Characters share the brushwork but skip weathering, and get a rim so they stay readable against the set.
         foreach (var h in new[] {
-            Mat("Hero_Haori", "T_HeroHaori", "#FFFFFF", .15f, wind: .05f), Mat("Hero_Lining", "T_Fabric", "#A8323A", wind: .05f), Mat("Hero_Face", "T_HeroFace", "#FFFFFF", 0, shadow: "#B08C90"), Mat("Hero_Blade", "T_HeroBlade", "#FFFFFF", .1f),
-            Mat("Hero_Tunic", "T_Fabric", "#34303E", wind: .05f, twoSided: true), Mat("Hero_Scarf", "T_Fabric", "#C4303A", twoSided: true),
+            Mat("Hero_Haori", "T_HeroHaori", "#FFFFFF", .15f, wind: .02f), Mat("Hero_Lining", "T_HeroSilk", "#A8323A", tiling: 2f, wind: .02f), Mat("Hero_Face", "T_HeroFace", "#EFE4E0", 0, shadow: "#B08C90"), Mat("Hero_Eyeball", "T_HeroEyeball", "#FFFFFF", 0, shadow: "#C4B0B4"), Mat("Hero_Blade", "T_HeroBlade", "#FFFFFF", .1f),
+            Mat("Hero_Tunic", "T_HeroWool", "#34303E", tiling: 3f, wind: .02f, twoSided: true), Mat("Hero_Scarf", "T_HeroKnit", "#C4303A", tiling: 3f, twoSided: true),
             Mat("Hero_Hair", "T_HeroHair", "#FFFFFF", .1f), Mat("Hero_Skin", "T_Fabric", "#F2BE9C", shadow: "#A8808A"),
-            Mat("Hero_Pants", "T_Fabric", "#4A4458"), Mat("Hero_Leather", "T_Fabric", "#74472F"), Mat("Hero_Wrap", "T_Fabric", "#E2D5BC"),
-            Mat("Hero_Steel", "T_Fabric", "#5C6474", twoSided: true), Mat("Hero_Bronze", "T_Fabric", "#D0A050", wind: .05f) })
-        { h.SetFloat("_RimStrength", h.name == "Hero_Hair" ? 0.06f : h.name == "Hero_Face" ? 0.12f : 0.3f); EditorUtility.SetDirty(h); }
+            Mat("Hero_Pants", "T_HeroWool", "#4A4458", tiling: 2.5f), Mat("Hero_Leather", "T_HeroLeather", "#74472F", tiling: 3f), Mat("Hero_Wrap", "T_HeroLinen", "#E2D5BC", tiling: 5f),
+            Mat("Hero_Steel", "T_HeroMetal", "#5C6474", tiling: 2f, twoSided: true), Mat("Hero_Bronze", "T_HeroMetal", "#D0A050", tiling: 3f, wind: .02f) })
+        { h.SetFloat("_RimStrength", h.name == "Hero_Hair" ? 0.06f : h.name == "Hero_Eyeball" ? 0f : h.name == "Hero_Face" ? 0.10f : h.name == "Hero_Pants" ? 0.05f : 0.22f); EditorUtility.SetDirty(h); }
         Mat("Hero_Rune", null, "#FF9A5C", 0, emission: "#FF784F", emissionPower: 1.3f);
         Mat("Env_CloudA", "T_CloudA", "#FFFFFF");
         Mat("Env_CloudB", "T_CloudB", "#FFFFFF");
@@ -160,6 +160,7 @@ public static class AssembleCourtyard
             mi.importNormals = ModelImporterNormals.Import;
             mi.importTangents = ModelImporterTangents.None;
             mi.isReadable = false;
+            if (path.Contains("Hero_")) mi.generateMeshLods = true; // the hero is dense up close; the game camera uses a lighter level
             mi.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
             mi.SaveAndReimport();
             foreach (var sub in AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>().Select(x => x.name).Distinct().ToArray())
@@ -275,14 +276,18 @@ public static class AssembleCourtyard
         var dummy = scene.GetRootGameObjects().First(g => g.name == "TrainingDummy3D").transform;
         var rig = new (Transform root, string pivot, string model)[] {
             (hero, "Torso", "Hero_Torso"), (hero, "Head", "Hero_Head"), (hero, "LeftArm", "Hero_ArmL"), (hero, "RightArm", "Hero_ArmR"), (hero, "LeftLeg", "Hero_LegL"), (hero, "RightLeg", "Hero_LegR"),
+            (hero, "LeftArm", "Hero_HandOpenL"), (hero, "LeftArm", "Hero_HandGripL"), (hero, "RightArm", "Hero_HandOpenR"), (hero, "RightArm", "Hero_HandGripR"),
             (hero, "ScarfSeg1", "Hero_Scarf1"), (hero, "ScarfSeg2", "Hero_Scarf2"), (hero, "SwordPivot", "Hero_Sword"), (dummy, "WobblePivot", "Dummy_Body"), (dummy, "TrainingDummy3D", "Dummy_Base") };
+        var cleared = new System.Collections.Generic.HashSet<Transform>();
         foreach (var (root, pivot, model) in rig)
         {
             var p = root.GetComponentsInChildren<Transform>(true).First(t => t.name == pivot);
-            foreach (var old in p.Cast<Transform>().Where(t => t.GetComponent<MeshRenderer>()).ToArray()) Object.DestroyImmediate(old.gameObject);
+            if (cleared.Add(p)) foreach (var old in p.Cast<Transform>().Where(t => t.GetComponent<MeshRenderer>()).ToArray()) Object.DestroyImmediate(old.gameObject);
             var go = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(CharacterRoot + "Models/" + model + ".fbx"), p);
-            go.name = model; go.transform.localPosition = Vector3.zero; go.transform.localRotation = Quaternion.identity; go.transform.localScale = Vector3.one;
+            go.name = model; go.transform.localPosition = model == "Hero_Head" ? new Vector3(0, -.035f, .012f) : Vector3.zero; go.transform.localRotation = Quaternion.identity; go.transform.localScale = Vector3.one;
         }
+        if (!hero.GetComponent<Emberstep.HeroPose>()) hero.gameObject.AddComponent<Emberstep.HeroPose>();
+        foreach (var r in hero.GetComponentsInChildren<MeshRenderer>(true)) if (r.name.Contains("HandGrip")) r.enabled = false; // HeroPose swaps these in when the sword is drawn
         EditorSceneManager.MarkSceneDirty(scene);
         return "characters placed";
     }

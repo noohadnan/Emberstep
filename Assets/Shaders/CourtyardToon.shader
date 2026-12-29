@@ -37,6 +37,11 @@ Shader "Emberstep/CourtyardToon"
         _Translucency ("Translucency", Range(0, 1)) = 0
         _WindStrength ("Wind Strength (vertex alpha masks)", Range(0, 0.5)) = 0
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull", Float) = 2
+
+        // Set per renderer by HeroPose: x = height, y = depth, z = angle (radians), w = blend half-width.
+        [HideInInspector] _JointA ("Elbow or Knee", Vector) = (0, 0, 0, 0.05)
+        [HideInInspector] _JointB ("Wrist or Ankle", Vector) = (0, 0, 0, 0.03)
+        [HideInInspector] _JointTwist ("Forearm Twist", Float) = 0
     }
 
     SubShader
@@ -80,7 +85,29 @@ Shader "Emberstep/CourtyardToon"
             half  _Translucency;
             half  _WindStrength;
             half  _Cull;
+            float4 _JointA;
+            float4 _JointB;
+            float _JointTwist;
         CBUFFER_END
+
+        float2 Turn(float2 v, float angle) { float s, c; sincos(angle, s, c); return float2(c * v.x + s * v.y, c * v.y - s * v.x); }
+
+        // Bends a limb that hangs down -Y at two joints. HeroPose.cs mirrors this maths, so keep them in step.
+        void BendLimb(inout float3 p, inout float3 n)
+        {
+            if (_JointA.z == 0.0 && _JointB.z == 0.0 && _JointTwist == 0.0) return;
+            float a = smoothstep(0.0, 1.0, saturate((_JointA.x + _JointA.w - p.y) / (2.0 * _JointA.w)));
+            float b = smoothstep(0.0, 1.0, saturate((_JointB.x + _JointB.w - p.y) / (2.0 * _JointB.w)));
+            float t = saturate((_JointA.x - p.y) / max(_JointA.x - _JointB.x, 1e-4));
+            p.yz = _JointB.xy + Turn(p.yz - _JointB.xy, _JointB.z * b);
+            n.yz = Turn(n.yz, _JointB.z * b);
+            float axis = lerp(_JointA.y, _JointB.y, t);
+            float2 q = Turn(float2(p.x, p.z - axis), _JointTwist * t);
+            p.xz = float2(q.x, q.y + axis);
+            n.xz = Turn(n.xz, _JointTwist * t);
+            p.yz = _JointA.xy + Turn(p.yz - _JointA.xy, _JointA.z * a);
+            n.yz = Turn(n.yz, _JointA.z * a);
+        }
 
         // Shared by every pass so shadows and depth sway with the visible surface.
         float3 ApplyWind(float3 positionWS, half mask)
@@ -138,6 +165,7 @@ Shader "Emberstep/CourtyardToon"
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
+                BendLimb(IN.positionOS.xyz, IN.normalOS);
                 float3 positionWS = ApplyWind(TransformObjectToWorld(IN.positionOS.xyz), IN.color.a);
                 OUT.positionHCS = TransformWorldToHClip(positionWS);
                 OUT.positionWS = positionWS;
@@ -275,6 +303,7 @@ Shader "Emberstep/CourtyardToon"
             Varyings ShadowPassVertex(Attributes IN)
             {
                 Varyings OUT;
+                BendLimb(IN.positionOS.xyz, IN.normalOS);
                 float3 posWS = ApplyWind(TransformObjectToWorld(IN.positionOS.xyz), IN.color.a);
                 float3 normWS = TransformObjectToWorldNormal(IN.normalOS);
                 OUT.positionCS = ApplyShadowClamping(TransformWorldToHClip(ApplyShadowBias(posWS, normWS, _LightDirection)));
@@ -304,6 +333,8 @@ Shader "Emberstep/CourtyardToon"
             Varyings DepthVert(Attributes IN)
             {
                 Varyings OUT;
+                float3 unused = 0;
+                BendLimb(IN.positionOS.xyz, unused);
                 OUT.positionCS = TransformWorldToHClip(ApplyWind(TransformObjectToWorld(IN.positionOS.xyz), IN.color.a));
                 OUT.uv = TRANSFORM_TEX(IN.uv, _BaseMap);
                 return OUT;
