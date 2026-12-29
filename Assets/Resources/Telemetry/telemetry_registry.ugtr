@@ -1,0 +1,82 @@
+{
+  "$schema": "https://ugs-config-schemas.unity3d.com/v1/insights/telemetry-registry.schema.json",
+  "schema_version": "1.0-draft",
+  "project": {
+    "unity_project_id": "2d8a37c8-7cc6-4a79-8a36-998492ec37df",
+    "app_version": "0.1.0",
+    "audience": "general",
+    "identity": {
+      "source": "ugs_authentication",
+      "note": "Anonymous UGS player authentication scaffolded in Assets/PlayerAuthentication/PlayerAuthentication.cs"
+    }
+  },
+  "profile": {
+    "progression_topology": "open_sandbox",
+    "session_cadence": "bite_size",
+    "appointment_pressure": false,
+    "economy_structure": ["none"],
+    "monetization": ["none"],
+    "social_fabric": "solo",
+    "content_model": {
+      "authorship": "authored",
+      "delivery": "static"
+    },
+    "skill_expression": "execution_twitch",
+    "player_role": "symmetric",
+    "consent_surfaces": ["none"],
+    "declared_by": "agent",
+    "confidence_notes": "Initial greatsword combat sandbox for testing idle, run, jump, dodge roll, light melee, heavy melee, and training dummy."
+  },
+  "screens": [
+    {
+      "id": "scr_title",
+      "name": "Title",
+      "kind": "menu",
+      "unity_ref": {
+        "scene": "Assets/GameDev.unity",
+        "class": "Emberstep.GameShellUI",
+        "object_path": "GameShellCanvas/SafeAreaRoot/TitlePanel"
+      },
+      "nav_edges": ["scr_sandbox_hud"]
+    },
+    {
+      "id": "scr_sandbox_hud",
+      "name": "Sandbox HUD",
+      "kind": "hud",
+      "unity_ref": {
+        "scene": "Assets/GameDev.unity",
+        "class": "Emberstep.GameShellUI",
+        "object_path": "GameShellCanvas/SafeAreaRoot/HudPanel"
+      },
+      "nav_edges": ["scr_pause", "scr_title"]
+    },
+    {
+      "id": "scr_pause",
+      "name": "Pause",
+      "kind": "overlay",
+      "unity_ref": {
+        "scene": "Assets/GameDev.unity",
+        "class": "Emberstep.GameShellUI",
+        "object_path": "GameShellCanvas/SafeAreaRoot/PausePanel"
+      },
+      "nav_edges": ["scr_sandbox_hud", "scr_title"]
+    }
+  ],
+  "modes": [
+    {
+      "id": "mode_sandbox",
+      "name": "Combat Sandbox"
+    }
+  ],
+  "progression": {
+    "structure": "endless",
+    "nodes": [
+      {
+        "id": "node_courtyard_sandbox",
+        "name": "Crimson Courtyard Sandbox",
+        "ordinal": 1,
+        "difficulty": "sandbox"
+      }
+    ]
+  }
+}

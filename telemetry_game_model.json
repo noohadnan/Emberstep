@@ -1,0 +1,89 @@
+{
+  "fingerprint": {
+    "script_count": 17,
+    "newest_script_mtime": "2026-12-29T00:03:06Z",
+    "count_rule": "all .cs under Assets/ incl. Plugins/, excl. Library/"
+  },
+  "bus": {
+    "present": true,
+    "class": "GameLoop",
+    "kind": "instance_events",
+    "evidence": "Assets/Scripts/GameLoop.cs:40 (StateChanged)",
+    "events": [
+      { "name": "StateChanged", "evidence": "Assets/Scripts/GameLoop.cs:40 (StateChanged)" },
+      { "name": "DummyHit", "evidence": "Assets/Scripts/GameLoop.cs:41 (DummyHit)" },
+      { "name": "HeavyGroundSlam", "evidence": "Assets/Scripts/GameLoop.cs:42 (HeavyGroundSlam)" },
+      { "name": "ScoreChanged", "evidence": "Assets/Scripts/GameLoop.cs:43 (ScoreChanged)" }
+    ],
+    "checked": "grep 'event Action|UnityEvent|EventBus' Assets/Scripts -> GameLoop.cs events subscribed by GameShellUI, AudioSynthManager, FeelAndVfxManager, LiveOpsManager"
+  },
+  "existing_analytics": [],
+  "state_owners": [
+    {
+      "class": "GameLoop",
+      "owns": "RunState (Ready, Running, Paused, Won, Lost) and sandbox combat session counters",
+      "evidence": "Assets/Scripts/GameLoop.cs:21 (GameLoop)",
+      "file": "Assets/Scripts/GameLoop.cs"
+    }
+  ],
+  "screens": [
+    {
+      "id": "scr_title",
+      "kind": "menu",
+      "evidence": "Assets/Scripts/GameShellUI.cs:118 (_titlePanel)"
+    },
+    {
+      "id": "scr_sandbox_hud",
+      "kind": "hud",
+      "evidence": "Assets/Scripts/GameShellUI.cs:119 (_hudPanel)"
+    },
+    {
+      "id": "scr_pause",
+      "kind": "overlay",
+      "evidence": "Assets/Scripts/GameShellUI.cs:120 (_pausePanel)"
+    }
+  ],
+  "modes": [
+    {
+      "id": "mode_sandbox",
+      "evidence": "Assets/Scripts/GameLoop.cs:78 (StartRun)"
+    }
+  ],
+  "progression": {
+    "topology_candidate": "open_sandbox",
+    "checked": "Assets/Scripts/GameLoop.cs:21 (GameLoop) tracks open-ended dummy combat sandbox with ResetSandboxStats",
+    "evidence": "Assets/Scripts/GameLoop.cs:78 (StartRun)",
+    "nodes": [
+      {
+        "id": "node_courtyard_sandbox",
+        "evidence": "Assets/Scripts/GameLoop.cs:78 (StartRun)"
+      }
+    ]
+  },
+  "resources": [],
+  "products": [],
+  "ad_placements": [],
+  "flows": [],
+  "settings": [
+    {
+      "name": "music_volume",
+      "evidence": "Assets/Scripts/AudioSynthManager.cs:85 (SetMusicVolume)"
+    },
+    {
+      "name": "sfx_volume",
+      "evidence": "Assets/Scripts/AudioSynthManager.cs:91 (SetSfxVolume)"
+    }
+  ],
+  "identity": {
+    "posture": "unity_auth",
+    "checked": "Assets/PlayerAuthentication/PlayerAuthentication.cs:46 (SignInAnonymouslyAsync)",
+    "evidence": "Assets/PlayerAuthentication/PlayerAuthentication.cs:46 (SignInAnonymouslyAsync)"
+  },
+  "native_surfaces": [],
+  "iap": {
+    "surface": "none",
+    "unity_iap_version": "",
+    "callback_sites": []
+  },
+  "unknowns": []
+}
