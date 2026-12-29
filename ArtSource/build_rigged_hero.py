@@ -193,7 +193,7 @@ def haori():
     me = bpy.data.meshes.new("h"); me.from_pydata(P.tolist(), [], F.tolist()); o = bpy.data.objects.new("h", me); bpy.context.scene.collection.objects.link(o); keys = [k for k, v in W.items() if np.max(v) > .01]
     for i, k in enumerate(keys): me.attributes.new(f"w{i}", "FLOAT", "POINT").data.foreach_set("value", np.asarray(W[k], np.float32))
     for k, v in (("u", UV[:, 0]), ("v", UV[:, 1])): me.attributes.new(k, "FLOAT", "POINT").data.foreach_set("value", v.astype(np.float32))
-    band = np.array([all(T[i, 0] == 0 for i in f) and (T[f, 4].max() == 0 or T[f, 4].min() == 0 and False) and T[f, 2].min() == nk and T[f, 2].max() == nk + 1 for f in F]); me.attributes.new("band", "INT", "FACE").data.foreach_set("value", band.astype(np.int32)); bunch = np.array([X[f].mean() > .15 and X[f].mean() < .36 and row[f].mean() < 19 for f in F]); me.attributes.new("bunch", "INT", "FACE").data.foreach_set("value", bunch.astype(np.int32)); sm = o.modifiers.new("s", "SUBSURF"); sm.levels = 2; ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data; N_ = len(ev.vertices)
+    band = np.array([all(T[i, 0] == 0 for i in f) and (T[f, 4].max() == 0 or T[f, 4].min() == 0 and False) and T[f, 2].min() == nk and T[f, 2].max() == nk + 1 for f in F]); me.attributes.new("band", "INT", "FACE").data.foreach_set("value", band.astype(np.int32)); bunch = np.array([X[f].mean() > .15 and X[f].mean() < .36 and row[f].mean() < 27 for f in F]); me.attributes.new("bunch", "INT", "FACE").data.foreach_set("value", bunch.astype(np.int32)); sm = o.modifiers.new("s", "SUBSURF"); sm.levels = 2; ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data; N_ = len(ev.vertices)
     g = lambda k: (lambda b: (ev.attributes[k].data.foreach_get("value", b), b)[1])(np.empty(N_, np.float32)); V = np.array([v.co[:] for v in ev.vertices]); Q = np.array([p.vertices[:] for p in ev.polygons]); isb = np.empty(len(Q), np.int32); ev.attributes["band"].data.foreach_get("value", isb); hid = np.empty(len(Q), np.int32); ev.attributes["bunch"].data.foreach_get("value", hid); uv = np.stack([g("u"), g("v")], -1); WW = {k: g(f"w{i}").astype(float) for i, k in enumerate(keys)}; bpy.data.objects.remove(o)
     fn = np.cross(V[Q[:, 2]] - V[Q[:, 0]], V[Q[:, 3]] - V[Q[:, 1]]); N = np.zeros_like(V); [np.add.at(N, Q[:, k], fn) for k in range(4)]
     tree = BVHTree.FromPolygons(BP.tolist(), BF.tolist())      # which way is out: away from the body, face by face, by majority
@@ -272,6 +272,24 @@ def cached_clothes(force=False):
     else:
         BAG.items, RIG = pickle.load(open(f, "rb"))
 
+def under_coat():
+    """Leaves out the shirt where the coat always covers it: when an arm goes up the two would only push through each other. A hand's breadth stays at cuffs, collar and front."""
+    V, F, o = [], [], 0; out = []
+    for mat, v, n, uv, c, f, b in BAG.items:
+        if mat == HAORI: V.append(v); F += [tuple(k + o for k in q) for q in f]; o += len(v)
+    coat = BVHTree.FromPolygons(np.concatenate(V).tolist(), F); gone = total = 0
+    for it in BAG.items:
+        mat, v, n, uv, c, f, b = it
+        if mat == LINING: it = (mat, v + n * .0025, n, uv, c, f, b)      # clear of the outer cloth once both are simplified
+        if mat != TUNIC or b is not None: out.append(it); continue
+        hid = np.zeros(len(v), bool)
+        for i in np.where((v[:, 1] > 1.13) | (np.abs(v[:, 0]) > .20))[0]:
+            d = n[i]; t = nrm(np.cross(d, A(0, 1, 0) if abs(d[1]) < .9 else A(1, 0, 0))); u = np.cross(d, t); pit = d[0] * np.sign(v[i, 0]) * (1 if abs(v[i, 0]) < .19 else -1) > .15 and v[i, 1] > 1.13; rays = [d] + [nrm(d * .62 + (np.cos(a) * t + np.sin(a) * u) * .78) for a in np.arange(6) * pi / 3]; hid[i] = sum(coat.ray_cast(Vector(v[i] - d * .004), Vector(r), .22)[0] is None for r in rays) <= 2 * pit      # between arm and ribs even less can be seen
+        keep = [q for q in f if not all(hid[k] for k in q)]; gone += len(f) - len(keep); total += len(f)
+        if not keep: continue
+        used = np.unique([k for q in keep for k in q]); new = {k: i for i, k in enumerate(used)}; out.append((mat, v[used], n[used], uv[used], c[used], [tuple(new[k] for k in q) for q in keep], b))
+    BAG.items = out; print(f"shirt under the coat: {gone} of {total} faces left out")
+
 # ---------- game budget ----------
 BUDGET = {"Hero_Face": 11000, "Hero_Hair": 19000, "Hero_Haori": 13000, "Hero_Lining": 7000, "Hero_Tunic": 11000, "Hero_Pants": 7000, "Hero_Scarf": 7500, "Hero_Bronze": 8000, "Hero_Wrap": 7000, "Hero_Leather": 4000, "Hero_Steel": 5000, "Hero_Skin": 5500, "Hero_Eyeball": 900, "Hero_Rune": 400}      # triangles at LOD0, about 100k in all
 LODS = (1., .38, .13)
@@ -301,7 +319,7 @@ def lods(ob, arm):
 # the duelist: the same body and moves in other colours, behind a war mask
 DUELIST = {"Hero_Haori": "5B6C9C", "Hero_Lining": "2C5E6A", "Hero_Tunic": "1C1C28", "Hero_Scarf": "CFC6B4", "Hero_Pants": "23222E", "Hero_Hair": "B9BCD0", "Hero_Leather": "3A2C38", "Hero_Wrap": "8E8798", "Hero_Steel": "4A3038"}
 def build(name="Hero", force=False):
-    [bpy.data.objects.remove(o) for o in list(bpy.data.objects)]; cached_clothes(force)
+    [bpy.data.objects.remove(o) for o in list(bpy.data.objects)]; cached_clothes(force); under_coat()
     if name == "Duelist": on_head(bc.mask); [bpy.data.objects.remove(o) for o in list(bpy.data.objects)]      # the mask is shaped over an imported copy of the face
     arm = full_armature("SOMA"); ob, V = mesh(name + "_Mesh", BAG.items, DUELIST if name == "Duelist" else {}); bind(ob, V, BAG.items, arm); return arm, ob
 if __name__ == "__main__":

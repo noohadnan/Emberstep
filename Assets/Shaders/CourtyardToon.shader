@@ -8,6 +8,7 @@ Shader "Emberstep/CourtyardToon"
         _RimColor ("Rim Color", Color) = (1.0, 0.90, 0.82, 1)
         _RimStrength ("Rim Strength", Range(0, 1)) = 0.28
         _RimPower ("Rim Power", Range(1, 8)) = 3.5
+        _RimTrueEdge ("Rim Only On Real Edges (moving cloth)", Range(0, 1)) = 0
         [HDR] _EmissionColor ("Emission Color", Color) = (0, 0, 0, 1)
 
         [Header(Painterly)]
@@ -77,6 +78,7 @@ Shader "Emberstep/CourtyardToon"
             half  _LayerVertex;
             half  _RimStrength;
             half  _RimPower;
+            half  _RimTrueEdge;
             half  _BandPaint;
             half  _VertexTint;
             half  _EmissionFromMap;
@@ -271,6 +273,9 @@ Shader "Emberstep/CourtyardToon"
                 #endif
 
                 half fresnel = smoothstep(0.32, 0.42, pow(1.0 - saturate(dot(N, V)), _RimPower));
+                // Folded cloth can carry a normal that points away from the eye in the middle of a face: that is no edge
+                half facing = abs(dot(normalize(cross(ddx(IN.positionWS), ddy(IN.positionWS))), V));
+                fresnel *= 1.0 - _RimTrueEdge * smoothstep(0.30, 0.50, facing);
                 color += _RimColor.rgb * fresnel * _RimStrength * saturate(bandMid * shadow + 0.35);
 
                 color += _EmissionColor.rgb * lerp(half3(1, 1, 1), tex.rgb * tex.rgb, _EmissionFromMap);

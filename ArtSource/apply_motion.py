@@ -89,7 +89,7 @@ def ground(D, path, H):
     """Levels the clip on the floor: the lower foot rests at the hero's own sole height."""
     X = pose(D, path, H, soma77()); h = np.min([X[s + j][:, 2] - H[s + j][2] for s in ("Left", "Right") for j in ("Foot", "ToeBase")], 0); path = path.copy(); path[:, 2] -= np.percentile(h, 25); return path
 
-# ---------- cloth ----------
+# ---------- cloth ----------      (a simpler cloth than the game's ClothChains.cs, good enough for a baked clip)
 FEEL = {"Haori": (5.8, .27, .80, .75), "Sleeve": (8.5, .36, .75, .75), "Scarf": (5.2, .28, .85, .95), "Cord": (9.0, .35, .80, .70)}      # spring (rad/s), damping ratio, how much it hangs with gravity rather than turning with the body, furthest swing (share of length)
 BEND = .35      # neighbouring joints straighten each other, so cloth arcs instead of crumpling
 CAPS = [(s + a, s + b, r) for s in ("Left", "Right") for a, b, r in (("Leg", "Shin", .105), ("Shin", "Foot", .075))] + [("Hips", "Spine2", .150), ("Spine2", "Neck1", .145)]

@@ -52,6 +52,7 @@ Material:
     - _LayerScale: 1
     - _LayerVertex: 0
     - _RimPower: 3.5
+    - _RimTrueEdge: 1
     - _RimStrength: 0.05
     - _TopMoss: 0
     - _Translucency: 0

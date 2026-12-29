@@ -40,6 +40,8 @@ namespace Emberstep
             public float ThighLength, ShinLength;
             public bool Locked;
             public Vector3 Lock, Shift;        // where it stands in the world, and how far that is from the clip
+            public float Stepping;             // 1..0 while it takes a small step back under him
+            public Vector3 StepFrom;
         }
 
         /// <summary>The difference between the old movement and the new one, with its speed, dying away like a damped spring.</summary>
@@ -67,7 +69,7 @@ namespace Emberstep
         Arm _armL, _armR;
         Leg _legL, _legR;
         ClothChains _cloth;
-        float _floor;
+        float _floor, _still;
 
         readonly MotionPose _pose = new MotionPose(), _stand = new MotionPose(), _step = new MotionPose(), _gait = new MotionPose(), _last = new MotionPose(), _before = new MotionPose();
         Carry[] _turnCarry;
@@ -176,7 +178,7 @@ namespace Emberstep
             Feet(dt);
             Hands(dt);
             _floor = _hero.IsGrounded ? transform.position.y : Mathf.Min(_floor, transform.position.y);
-            _cloth.Tick(dt, transform.rotation, _floor);
+            _cloth.Tick(dt, _floor);
         }
 
         // ---- Choosing the movement -----------------------------------------------------------------------------
@@ -477,6 +479,14 @@ namespace Emberstep
         {
             bool stands = _hero.IsGrounded && _action != HeroActionState.Roll && _action != HeroActionState.Down && _action != HeroActionState.Jump;
             float hold = stands ? 1f - Mathf.InverseLerp(1.9f, 2.6f, _pace.magnitude) : 0f; // at a run a foot touches too briefly to be pinned: grabbing and letting go would jolt the leg
+            // Stopped in mid-stride: bring the feet back under him, one at a time
+            bool rests = stands && _pace.magnitude < 0.15f && (_action == HeroActionState.Idle || _action == HeroActionState.Block);
+            _still = rests ? _still + dt : 0f;
+            if (_still > 0.18f && _legL.Stepping <= 0f && _legR.Stepping <= 0f)
+            {
+                var far = _legL.Shift.sqrMagnitude > _legR.Shift.sqrMagnitude ? _legL : _legR;
+                if (far.Shift.magnitude > 0.07f) { far.Stepping = 1f; far.StepFrom = far.Shift; }
+            }
             Foot(_legL, _pose.Planted.x * hold, stands, dt);
             Foot(_legR, _pose.Planted.y * hold, stands, dt);
         }
@@ -485,7 +495,17 @@ namespace Emberstep
         void Foot(Leg leg, float planted, bool stands, float dt)
         {
             Vector3 clip = _root.TransformPoint(leg.Foot.At);
-            if (planted > 0.5f)
+            float lift = 0f;
+            if (leg.Stepping > 0f && _still > 0f)
+            {
+                leg.Stepping -= dt / 0.30f;
+                float t = Mathf.Clamp01(1f - leg.Stepping);
+                leg.Shift = leg.StepFrom * (1f - Mathf.SmoothStep(0f, 1f, t));
+                lift = Mathf.Sin(t * Mathf.PI) * Mathf.Min(0.06f, leg.StepFrom.magnitude * 0.35f);
+                leg.Lock = clip + leg.Shift;
+                leg.Locked = true;
+            }
+            else if (planted > 0.5f)
             {
                 if (!leg.Locked) { leg.Locked = true; leg.Lock = clip + leg.Shift; }
                 Vector3 pull = leg.Lock - clip;
@@ -493,9 +513,10 @@ namespace Emberstep
                 if (pull.magnitude > 0.26f) leg.Locked = false; else leg.Shift = pull;
             }
             else leg.Locked = false;
+            if (_still <= 0f) leg.Stepping = 0f;
             if (!leg.Locked) leg.Shift *= Mathf.Exp(-dt * 11f);
 
-            Vector3 goal = leg.Foot.At + _root.InverseTransformVector(leg.Shift);
+            Vector3 goal = leg.Foot.At + _root.InverseTransformVector(leg.Shift) + Vector3.up * lift;
             if (stands)
             {
                 float sole = Mathf.Min(leg.Foot.At.y - leg.Foot.Home.y, (leg.Foot.At + leg.Foot.Turn * (leg.Toe.Home - leg.Foot.Home)).y - leg.Toe.Home.y);
@@ -557,7 +578,7 @@ namespace Emberstep
         {
             if (i == 2) { var head = _posed[HeadIndex]; p = head.At; q = head.At + head.Turn * new Vector3(0f, 0.10f, 0.02f); r = 0.125f; return; }
             float x = i == 0 ? -0.055f : 0.055f;
-            p = _hips.At + _hips.Turn * new Vector3(x, 0f, 0f); q = _chest.At + _chest.Turn * new Vector3(x, 0.14f, 0.01f); r = 0.135f;
+            p = _hips.At + _hips.Turn * new Vector3(x, 0f, 0f); q = _chest.At + _chest.Turn * new Vector3(x, 0.14f, 0.01f); r = 0.142f;
         }
 
         static void Nearest(Vector3 a, Vector3 b, Vector3 p, Vector3 q, out Vector3 onAB, out Vector3 onPQ)
@@ -578,7 +599,7 @@ namespace Emberstep
                 Body(i, out Vector3 p, out Vector3 q, out float r);
                 Nearest(arm.Fore.At, arm.Hand.At, p, q, out Vector3 on, out Vector3 body);
                 Vector3 gap = on - body;
-                float d = r + 0.02f - gap.magnitude;
+                float d = r + 0.03f - gap.magnitude;
                 if (d > deep.magnitude) deep = gap.normalized * d;
             }
             if (deep == Vector3.zero) return;

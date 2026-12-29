@@ -55,17 +55,41 @@ def clean(t):      # tiny jitter out, sharp cuts left alone
     t.q = nrm(smooth(t.q, .6)); t.hip = smooth(t.hip, .8); return t
 
 # ---------- posture ----------
-TALL = {"run": 9., "walk": 2., "strafe_left": 3., "strafe_right": 3., "walk_back": 0., "idle": -1., "jump": None, "roll": None, "down": None, "stagger": None, "hurt": None, "drink": None}      # how far the chest leans ahead, degrees; None: as generated
-def lean(t): c = turn(t.q[:, JOINTS.index("Chest")], np.broadcast_to(A(0, 1, 0), (t.T, 3))); return np.degrees(np.arctan2(c[:, 2], c[:, 1]))
+TALL = {"run": 9., "walk": 2., "strafe_left": 3., "strafe_right": 3., "walk_back": 0., "idle": -1., "jump": None, "roll": None, "down": None, "stagger": None, "hurt": None, "drink": None}      # how far he leans ahead, degrees; None: as generated
+STACK = {"Hips": (0., .3), "Spine1": (4., .8), "Spine2": (3., .9), "Chest": (0., 1.), "Neck1": (-13., .5), "Neck2": (-7., .3), "Head": (2., 0.)}      # upright: each joint's pitch from the body scan's own slack stance, and its share of the lean
+KNEES = {"walk": .022, "strafe_left": .014, "strafe_right": .014, "walk_back": .014}      # metres taller, so he does not creep on bent knees
+def pitch(t, n): c = turn(t.q[:, JOINTS.index(n)], np.broadcast_to(A(0, 1, 0), (t.T, 3))); return np.degrees(np.arctan2(c[:, 2], c[:, 1]))
 def straighten(t, name):
-    """Takes the hunch out of the spine: chest back over the hips, shoulders with it. Legs, hips and the direction of the eyes stay as they were."""
-    if name.startswith("dodge") or TALL.get(name, 0) is None: return t
-    now = lean(t)
-    if name in ATTACKS: want = np.array([stands_at(name, i / t.fps)[3] for i in range(t.T)]); over = smooth((now - want)[:, None], 3.)[:, 0]; off = np.sign(over) * np.maximum(np.abs(over) - 4, 0) * .8
-    else: off = np.full(t.T, now.mean() - TALL.get(name, stands_at(name, 0)[3] if name in STANCES else 0)) + (now - now.mean()) * .4
-    back = lambda k: body.about(np.broadcast_to(A(1, 0, 0), (t.T, 3)), -off * k)
-    for n, k in (("Spine1", .35), ("Spine2", .7), ("Chest", 1.), ("Neck1", .7), ("Neck2", .4)) + tuple((s + j, 1.) for s in SIDE for j in ("Shoulder", "Arm", "ForeArm", "Hand") if name in ATTACKS or name in STANCES or j == "Shoulder"): i = JOINTS.index(n); t.q[:, i] = same_side(nrm(body.mul(back(k), t.q[:, i])))
+    """Stands him up: hips under the ribs instead of pushed ahead of them, head over the shoulders, shoulders back. Legs stay as they were."""
+    if TALL.get(name, 0) is None: return t
+    def bow(n, off): i = JOINTS.index(n); t.q[:, i] = same_side(nrm(body.mul(body.about(np.broadcast_to(A(1, 0, 0), (t.T, 3)), -off), t.q[:, i])))
+    was = {n: pitch(t, n) for n in STACK}; armed = name in ATTACKS or name in STANCES; dodge = name.startswith("dodge")
+    if name in ATTACKS or dodge:
+        if dodge: chest = was["Chest"]
+        else: want = np.array([stands_at(name, i / t.fps)[3] for i in range(t.T)]); over = smooth((was["Chest"] - want)[:, None], 3.)[:, 0]; chest = was["Chest"] - np.sign(over) * np.maximum(np.abs(over) - 4, 0) * .8
+        goal = {"Chest": chest}
+        for n in ("Spine1", "Spine2"): goal[n] = was[n] + smooth(np.clip(chest * STACK[n][1] + STACK[n][0] - was[n], 0, 25)[:, None], 3.)[:, 0] * .8      # never swaying back under a chest that leans ahead
+        for n in ("Neck1", "Neck2", "Head"): up = STACK[n][0] + np.clip(chest, -20, 40) * STACK[n][1]; goal[n] = up + (was[n] - up) * (.45 if dodge else .22)      # the chin stays off the chest
+    else:
+        base = TALL.get(name, stands_at(name, 0)[3] if name in STANCES else 0); goal = {n: a + base * k + (was[n] - was[n].mean()) * .6 for n, (a, k) in STACK.items()}
+    for n, g in goal.items(): bow(n, was[n] - g)
+    if name in ATTACKS or name in STANCES:      # nor does the head drop onto a shoulder
+        for n, k in (("Neck1", .5), ("Neck2", .65), ("Head", .75)): i = JOINTS.index(n); u = turn(t.q[:, i], np.broadcast_to(A(0, 1, 0), (t.T, 3))); t.q[:, i] = same_side(nrm(body.mul(body.about(np.broadcast_to(A(0, 0, 1), (t.T, 3)), np.degrees(np.arctan2(u[:, 0], u[:, 1])) * k), t.q[:, i])))
+    if armed: [bow(s + j, was["Chest"] - goal["Chest"]) for s in SIDE for j in ("Arm", "ForeArm", "Hand")]
+    for s in SIDE:      # shoulders: turn the collar bones back until the arms hang from the side of the chest, not from its front
+        bow(s + "Shoulder", was["Chest"] - goal["Chest"]); X = t.at(); c = t.q[:, JOINTS.index("Chest")]; ahead = turn(c * [-1, -1, -1, 1], X[s + "Arm"] - X["Chest"])[:, 2] - .004; bone = np.linalg.norm(J[s + "Arm"] - J[s + "Shoulder"]); back = np.maximum(smooth(ahead[:, None], 2.)[:, 0] - (.02 if armed else 0), 0) * (.5 if armed else .9)
+        i = JOINTS.index(s + "Shoulder"); t.q[:, i] = same_side(nrm(body.mul(body.about(turn(c, np.broadcast_to(A(0, 1, 0), (t.T, 3))), SIDE[s] * np.degrees(np.arcsin(np.clip(back / bone, 0, .45)))), t.q[:, i])))
     return t
+def taller(q, h, con, rise):
+    """Lifts the hips over feet that stay where they are, as far as a standing leg reaches."""
+    X = body.pose(q, h); ix = body.IX; room = np.full(len(h), rise); up = A(0, 1, 0)
+    for k, s in enumerate(SIDE):
+        full = np.linalg.norm(J[s + "Shin"] - J[s + "Leg"]) + np.linalg.norm(J[s + "Foot"] - J[s + "Shin"]); d = X[:, ix[s + "Leg"]] - X[:, ix[s + "Foot"]]; flat = (d * d).sum(1) - d[:, 1] ** 2; most = np.sqrt(np.maximum((full * .992) ** 2 - flat, 0)) - d[:, 1]; room = np.minimum(room, np.where(con[:, k] > .3, np.maximum(most, 0), rise))
+    room = smooth(np.concatenate([room] * 3)[:, None], 4.)[len(h):2 * len(h), 0]; g = h + up * room[:, None]; q = q.copy()
+    for s in SIDE:
+        a, b = np.linalg.norm(J[s + "Shin"] - J[s + "Leg"]), np.linalg.norm(J[s + "Foot"] - J[s + "Shin"]); H, K, W = (X[:, ix[s + n]] for n in ("Leg", "Shin", "Foot")); H2 = H + up * room[:, None]; v = W - H2; D = np.linalg.norm(v, axis=1, keepdims=True); d = np.minimum(D, (a + b) * .996); way = v / D; pole = turn(body.arc(W - H, v), K - H); pole = nrm(pole - way * (pole * way).sum(1, keepdims=True)); x = (a * a - b * b + d * d) / (2 * d); el = H2 + way * x + pole * np.sqrt(np.maximum(a * a - x * x, 0))
+        for n, old, new in (("Leg", K - H, el - H2), ("Shin", W - K, H2 + way * d - el)): i = JOINTS.index(s + n); q[:, i] = nrm(body.mul(body.arc(old, new), q[:, i]))
+    return same_side(q), g
 
 # ---------- weapon ----------
 def aimed(pitch, yaw):
@@ -123,7 +147,7 @@ def gait(t, name):
             if best is None or c < best[0]: best = (c, s, p)
     c, s, p = best; k = 6; step = (t.hip[s + p] - t.hip[s]) * flat / p; speed = np.linalg.norm(step) * fps; d = nrm(step); path = t.hip - np.outer(np.arange(T) - s, step); con = planted(X, fps); q, h, con = loop(t.q, s, p, k, True), loop(path, s, p, k), loop(con, s, p, k)
     keep = 6 if name == "run" else 5; m = int(round(p / fps * 60)); h = rounded(h, m, 3); h[:, [0, 2]] -= h[:, [0, 2]].mean(0); surge = np.abs(h @ d).max(); h -= np.outer(h @ d, d) * (1 - min(1, .025 / max(surge, 1e-6)))      # the game moves him evenly, so his hips do not surge ahead of it
-    q = same_side(q); q = nrm(rounded(q, m, keep)); con = np.clip(rounded(con, m, 5), 0, 1); q = body.free_arms(np.concatenate([q] * 3), np.concatenate([h] * 3), None, .055)[m:2 * m]
+    q = same_side(q); q = nrm(rounded(q, m, keep)); con = np.clip(rounded(con, m, 5), 0, 1); q, h = taller(q, h, con, KNEES[name]) if name in KNEES else (q, h); q = body.free_arms(np.concatenate([q] * 3), np.concatenate([h] * 3), None, .055)[m:2 * m]
     X = body.pose(q, h); lag = (X[:, body.IX["LeftFoot"]] - X[:, body.IX["RightFoot"]]) @ d; at = int(round(-np.angle(np.fft.rfft(lag)[1]) / (2 * np.pi) * m)) % m; roll = lambda x: np.roll(x, at, axis=0)      # every gait starts on the same foot
     low = min((X[:, body.IX[s_ + "ToeBase"], 1] - J[s_ + "ToeBase"][1]).min() for s_ in SIDE); h = h - A(0, min(low, 0) if name != "run" else low, 0); return dict(q=same_side(roll(q)), hip=roll(h), con=roll(con), fps=60., loop=1, a=0., b=1., speed=speed, dir=d, even=pace[s:s + p].std()), c
 def still(t, name):
@@ -178,7 +202,7 @@ def write(clips, path):
         n = len(c["q"]); s(name); w = c.get("w", []); b += struct.pack("<ifiifff", n, c["fps"], c["loop"], len(w), c["a"], c["b"], c.get("speed", 0)); b += np.round(np.clip(c["q"], -1, 1) * 32767).astype("<i2").tobytes() + c["hip"].astype("<f4").tobytes() + np.round(np.clip(c["con"], 0, 1) * 255).astype("u1").tobytes()
         for at, R in w: b += at.astype("<f4").tobytes() + np.round(R * 32767).astype("<i2").tobytes()
     os.makedirs(os.path.dirname(path), exist_ok=True); open(path, "wb").write(b); print(f"{len(clips)} clips, {len(b) / 1e3:.0f} KB -> {path}")
-SKIP = {"ready"}; PICK = {"hurt": [0], "drink": [3]}      # chosen by eye over the scores
+SKIP = {"ready"}; PICK = {"hurt": [0], "drink": [3], "kt_dash": [2, 1]}      # chosen by eye over the scores
 def attempt(job):
     import io, contextlib
     try:
