@@ -629,4 +629,5 @@ BUILD = {
     "east": lambda: pagoda("Dojo_East", "Env_Roof", [(6.9, 4.6), (4.9, 3.3)], 1.2, 3.6, 53),
     "south": lambda: pagoda("Teahouse_South", "Env_Roof", [(6.6, 4.4)], 1.0, 3.8, 54),
 }
-for key in (sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else BUILD): BUILD[key]()
+if __name__ == "__main__":
+  for key in (sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else BUILD): BUILD[key]()

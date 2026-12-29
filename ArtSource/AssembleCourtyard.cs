@@ -12,9 +12,11 @@ using UnityEngine.Rendering;
 public static class AssembleCourtyard
 {
     const string Root = "Assets/Art/Environment/";
-    static readonly string[] Cutouts = { "T_Foliage", "T_Leaf", "T_GrassTuft" };
+    const string CharacterRoot = "Assets/Art/Characters/";
+    static readonly string[] Cutouts = { "T_Foliage", "T_Leaf", "T_GrassTuft", "T_StrawTuft" };
+    static string MaterialPath(string name) => (name.StartsWith("Hero_") ? CharacterRoot : Root) + "Materials/" + name + ".mat";
 
-    public static string All() { Import(); Materials(); Remap(); ContactShading(); Atmosphere(); return Place(); }
+    public static string All() { Import(); Materials(); Remap(); ContactShading(); Atmosphere(); Place(); return Characters(); }
 
     public static string Import()
     {
@@ -47,8 +49,8 @@ public static class AssembleCourtyard
     static Material Mat(string name, string tex, string tint, float band = 0.35f, bool cutout = false, float wind = 0, float translucency = 0,
         string emission = null, float emissionPower = 0, string shadow = "#858292", float tiling = 1, bool twoSided = false)
     {
-        string path = Root + "Materials/" + name + ".mat";
-        Directory.CreateDirectory(Root + "Materials");
+        string path = MaterialPath(name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
         var m = AssetDatabase.LoadAssetAtPath<Material>(path);
         var shader = Shader.Find(name.StartsWith("Env_Cloud") ? "Emberstep/PaintedCard" : "Emberstep/CourtyardToon");
         if (m == null) { m = new Material(shader); AssetDatabase.CreateAsset(m, path); }
@@ -93,7 +95,7 @@ public static class AssembleCourtyard
         // Everything solid is weathered by the same rules; only the amounts differ.
         Age(Mat("Env_Paving", "T_Paving", "#F2EEE4"), moss: 0, layer: "T_Grass", layerScale: 1.6f, coverage: .16f, vertexBoost: 1f);
         Age(Mat("Env_Slab", "T_Slab", "#FFFAF0"), layer: "T_Grass", layerScale: 1.4f, coverage: .12f, vertexBoost: .8f);
-        Age(Mat("Env_Medallion", "T_Medallion", "#FFFAF0"), scale: 2f, layer: "T_Grass", layerScale: 5f, coverage: .08f, vertexBoost: .7f);
+        Age(Mat("Env_Medallion", "T_Medallion", "#FFFAF0"), scale: 2f, layer: "T_Grass", layerScale: 5f, coverage: .04f, vertexBoost: .7f);
         Age(Mat("Env_Masonry", "T_Masonry", "#EDE8DE"), grime: .8f, drips: .7f, moss: .45f);
         Age(Mat("Env_Granite", "T_Granite", "#F2ECE0"), grime: .7f, drips: .5f, moss: .3f, edge: .7f);
         Age(Mat("Env_Trim", "T_Granite", "#FFF4E0"), grime: .7f, drips: .7f, moss: .25f, edge: .7f);
@@ -130,6 +132,15 @@ public static class AssembleCourtyard
         Mat("Env_Cloth", "T_Plaster", "#FFFFFF", 0.1f, wind: 0.25f, translucency: 0.4f, twoSided: true);
         Mat("Env_Paper", "T_Plaster", "#FFFFFF", 0.1f, wind: 0.05f, translucency: 0.3f, twoSided: true);
         Mat("Env_Rope", "T_Bark", "#F0D8A4", tiling: 2);
+        Mat("Env_StrawCard", "T_StrawTuft", "#FFF0D0", 0.3f, true, 0.03f, 0.3f);
+        // Characters share the brushwork but skip weathering, and get a rim so they stay readable against the set.
+        foreach (var h in new[] {
+            Mat("Hero_Tunic", "T_Fabric", "#3A3542", twoSided: true), Mat("Hero_Scarf", "T_Fabric", "#C4303A", twoSided: true),
+            Mat("Hero_Hair", "T_Fabric", "#2B2430"), Mat("Hero_Skin", "T_Fabric", "#F2BE9C", shadow: "#A8808A"),
+            Mat("Hero_Pants", "T_Fabric", "#D9D0C4"), Mat("Hero_Leather", "T_Fabric", "#74472F"), Mat("Hero_Wrap", "T_Fabric", "#E2D5BC"),
+            Mat("Hero_Steel", "T_Fabric", "#5C6474", twoSided: true), Mat("Hero_Edge", "T_Fabric", "#CDD4DC"), Mat("Hero_Bronze", "T_Fabric", "#C4954A"), Mat("Hero_Eye", "T_Fabric", "#2A1C1C") })
+        { h.SetFloat("_RimStrength", 0.3f); EditorUtility.SetDirty(h); }
+        Mat("Hero_Rune", null, "#FF9A5C", 0, emission: "#FF784F", emissionPower: 1.3f);
         Mat("Env_CloudA", "T_CloudA", "#FFFFFF");
         Mat("Env_CloudB", "T_CloudB", "#FFFFFF");
         AssetDatabase.SaveAssets();
@@ -139,7 +150,7 @@ public static class AssembleCourtyard
     public static string Remap(string only = "")
     {
         AssetDatabase.Refresh();
-        foreach (var path in Directory.GetFiles(Root + "Models", "*.fbx").Where(f => only == "" || only.Split(',').Any(f.Contains)))
+        foreach (var path in Directory.GetFiles(Root + "Models", "*.fbx").Concat(Directory.GetFiles(CharacterRoot + "Models", "*.fbx")).Where(f => only == "" || only.Split(',').Any(f.Contains)))
         {
             var mi = (ModelImporter)AssetImporter.GetAtPath(path);
             mi.bakeAxisConversion = false; // Blender already bakes Y-up
@@ -159,7 +170,7 @@ public static class AssembleCourtyard
     }
     static void Link(ModelImporter mi, string name)
     {
-        var m = AssetDatabase.LoadAssetAtPath<Material>(Root + "Materials/" + name + ".mat");
+        var m = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath(name));
         if (m != null) mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), name), m);
         else Debug.LogError("No environment material for slot " + name);
     }
@@ -215,6 +226,66 @@ public static class AssembleCourtyard
             r.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
         return go.transform;
     }
+    /// <summary>Simple collision for everything the hero can reach. Shapes are a little generous so nothing snags.</summary>
+    static void Solidify(Transform env)
+    {
+        foreach (var t in env.GetComponentsInChildren<Transform>())
+        {
+            var src = PrefabUtility.GetCorrespondingObjectFromSource(t.gameObject);
+            if (!src || !PrefabUtility.IsAnyPrefabInstanceRoot(t.gameObject)) continue;
+            switch (src.name)
+            {
+                case "Stone_Lantern": Post(t, 0, 0, .52f, 2.8f); break;
+                case "Nobori_Banner": Post(t, 0, 0, .2f, 4.2f); break;
+                case "Weapon_Rack": Box(t, 0, .8f, 0, 2.35f, 1.6f, .8f); break;
+                case "Training_Props": Box(t, .45f, .43f, -.2f, 1.75f, .86f, 1.4f); Box(t, -1.25f, .43f, 0, 1.7f, .86f, 1.15f); Box(t, -.95f, 1.15f, .12f, .75f, .62f, .75f); break;
+                case "Tea_Stall": Box(t, 0, 1.05f, .05f, 3.2f, 2.1f, 1.9f); Box(t, -1.8f, .32f, -.1f, .75f, .64f, .9f); Post(t, -.7f, -1.35f, .2f, .46f); Post(t, .35f, -1.45f, .2f, .46f); Post(t, 1.05f, -1.25f, .2f, .42f); break;
+                case "Clutter_Firewood": Box(t, 0, .6f, 0, 2.35f, 1.2f, 1f); Box(t, 1.78f, .25f, -.25f, .7f, .5f, .6f); break;
+                case "Clutter_Sacks": Box(t, .33f, .4f, -.12f, 1.65f, .8f, .9f); Box(t, -1f, .17f, 0, 1.0f, .34f, .8f); Box(t, 1.75f, .6f, 0, 1.3f, 1.2f, .9f); break;
+                case "Notice_Board": Box(t, 0, 1.05f, 0, 2.15f, 2.1f, .4f); break;
+                case "Rest_Bench": Box(t, 0, .25f, 0, 1.9f, .5f, .5f); break;
+                case "Potted_Plants_A": Post(t, 0, 0, .46f, 1.5f); Box(t, .05f, .25f, -.2f, 1.6f, .5f, .55f); break;
+                case "Potted_Plants_B": Post(t, 0, 0, .46f, 1.0f); Box(t, -.08f, .25f, .05f, 1.6f, .5f, .45f); break;
+                case "Side_Gate": Box(t, 0, .07f, 15f, 3.5f, .2f, .8f); break;
+                case "Torii_Gate": Box(t, 0, .13f, 15.15f, 6.6f, .32f, 1.1f); break;
+                case "Maple_A": case "Maple_B":
+                    for (int i = 0; i < 4; i++) Box(t, 0, .245f, 0, 3.2f, .49f, 1.3f, i * 45);      // round stone planter
+                    Post(t, .05f, .02f, .42f, 3.5f); break;
+            }
+        }
+    }
+    static void Box(Transform t, float x, float y, float z, float sx, float sy, float sz, float yaw = 0)
+    {
+        var g = Group(t, "Collider"); g.localPosition = new Vector3(x, y, z); g.localRotation = Quaternion.Euler(0, yaw, 0);
+        g.gameObject.AddComponent<BoxCollider>().size = new Vector3(sx, sy, sz);
+    }
+    static void Post(Transform t, float x, float z, float radius, float height)
+    {
+        var g = Group(t, "Collider"); g.localPosition = new Vector3(x, height / 2, z);
+        var c = g.gameObject.AddComponent<CapsuleCollider>(); c.radius = radius; c.height = height + radius;   // rounded cap sits above the prop
+    }
+
+    /// <summary>Swaps the primitive shapes on the hero and dummy for modelled parts. Pivots, scripts, colliders and the sword trail stay.</summary>
+    public static string Characters()
+    {
+        var scene = EditorSceneManager.GetActiveScene();
+        if (scene.path != "Assets/GameDev.unity" || EditorApplication.isPlaying) return "Open Assets/GameDev.unity in Edit Mode first";
+        var hero = scene.GetRootGameObjects().First(g => g.name == "Hero3D").transform;
+        var dummy = scene.GetRootGameObjects().First(g => g.name == "TrainingDummy3D").transform;
+        var rig = new (Transform root, string pivot, string model)[] {
+            (hero, "Torso", "Hero_Torso"), (hero, "Head", "Hero_Head"), (hero, "LeftArm", "Hero_ArmL"), (hero, "RightArm", "Hero_ArmR"), (hero, "LeftLeg", "Hero_LegL"), (hero, "RightLeg", "Hero_LegR"),
+            (hero, "ScarfSeg1", "Hero_Scarf1"), (hero, "ScarfSeg2", "Hero_Scarf2"), (hero, "SwordPivot", "Hero_Sword"), (dummy, "WobblePivot", "Dummy_Body"), (dummy, "TrainingDummy3D", "Dummy_Base") };
+        foreach (var (root, pivot, model) in rig)
+        {
+            var p = root.GetComponentsInChildren<Transform>(true).First(t => t.name == pivot);
+            foreach (var old in p.Cast<Transform>().Where(t => t.GetComponent<MeshRenderer>()).ToArray()) Object.DestroyImmediate(old.gameObject);
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(CharacterRoot + "Models/" + model + ".fbx"), p);
+            go.name = model; go.transform.localPosition = Vector3.zero; go.transform.localRotation = Quaternion.identity; go.transform.localScale = Vector3.one;
+        }
+        EditorSceneManager.MarkSceneDirty(scene);
+        return "characters placed";
+    }
+
     static Transform Group(Transform p, string n) { var g = new GameObject(n).transform; g.SetParent(p, false); return g; }
     static Vector3 Polar(float r, float deg, float y = 0) => new Vector3(r * Mathf.Sin(deg * Mathf.Deg2Rad), y, r * Mathf.Cos(deg * Mathf.Deg2Rad));
 
@@ -300,6 +371,7 @@ public static class AssembleCourtyard
         Put(d, "Backdrop_Mountains", Vector3.zero, shadows: false);
         Put(d, "Backdrop_Clouds", Vector3.zero, shadows: false);
 
+        Solidify(env);
         EditorSceneManager.MarkSceneDirty(scene);
         return "placed; renderers=" + arena.GetComponentsInChildren<MeshRenderer>().Length + " colliders=" + arena.GetComponentsInChildren<Collider>().Length + " lights=" + arena.GetComponentsInChildren<Light>().Length;
     }

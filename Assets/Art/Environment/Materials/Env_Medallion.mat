@@ -48,7 +48,7 @@ Material:
     - _EdgeWear: 0
     - _EmissionFromMap: 0
     - _GroundGrime: 0
-    - _LayerAmount: 0.08
+    - _LayerAmount: 0.04
     - _LayerScale: 5
     - _LayerVertex: 0.7
     - _RimPower: 3.5

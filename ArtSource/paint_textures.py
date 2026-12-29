@@ -271,13 +271,19 @@ def T_Foliage(n=1024):
     save("T_Foliage", col, a)
 def T_Leaf(n=256):
     col = np.full((n, n, 3), .8, np.float32); a = np.zeros((n, n), np.float32); splat(col, a, n / 2, n * .46, n * .46, 0, (.95, .9, .88), 0); save("T_Leaf", col, a)
-def T_GrassTuft(n=512):
-    rng = np.random.default_rng(230); u, v = grid(n); col = np.full((n, n, 3), .5, np.float32) * hexc("#868C56"); a = np.zeros((n, n), np.float32)
+def tuft(name, base, lo, hi, n=512):
+    rng = np.random.default_rng(230); u, v = grid(n); col = np.full((n, n, 3), .5, np.float32) * hexc(base); a = np.zeros((n, n), np.float32)
     for i in range(46):
         k = i / 46; x0 = .5 + (rng.random() - .5) * .42; H = (.95 - .4 * k) * (.7 + .3 * rng.random()); lean = (x0 - .5) * 1.5 + (rng.random() - .5) * .3
         t = np.clip(v / H, 0, 1); d = .017 * (1 - t ** 1.6) - np.abs(u - (x0 + lean * t * t * .6)); m = ss(0, .003, d) * (v < H)
-        c = mix(hexc("#5C6640"), hexc("#A2A566"), t) * (.8 + .3 * k); col = mix(col, c, m); a = np.maximum(a, m)
-    save("T_GrassTuft", col, a)
+        c = mix(hexc(lo), hexc(hi), t) * (.8 + .3 * k); col = mix(col, c, m); a = np.maximum(a, m)
+    save(name, col, a)
+def T_GrassTuft(): tuft("T_GrassTuft", "#868C56", "#5C6640", "#A2A566")
+def T_StrawTuft(): tuft("T_StrawTuft", "#B89A5E", "#8C6C3C", "#D9BE82")
+def T_Fabric(n=1024):
+    """Near-white brushed cloth and skin; characters tint it, so they share the world's brushwork."""
+    u, v = grid(n); s = stroke(u, v, 5, 8, 321, 5, .85); fold = fbm(u, v, 7, 3, 3, 322); val = .84 + .08 * s + .06 * fold
+    col = np.stack([val, val * .992, val * .98], -1); save("T_Fabric", finish(light(col, s * .3 + fold * .4, .5, .35), .8, .1))
 
 def cloud(name, seed, n=1536, m=768):
     rng = np.random.default_rng(seed); u, v = grid(n, m); x, y = u * 2, v
