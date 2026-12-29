@@ -32,6 +32,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Env_Roof
+    second: {fileID: 2100000, guid: 3c44c8ee9a0974220a03f6c144897299, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Env_RoofBlue
     second: {fileID: 2100000, guid: 31bb0d72b00bf40a18303aea9ed3b945, type: 2}
   - first:

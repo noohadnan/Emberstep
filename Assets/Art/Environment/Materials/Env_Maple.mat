@@ -28,22 +28,41 @@ Material:
         m_Texture: {fileID: 2800000, guid: c9a8fe57a3cdf4c64b2898b728d3dcfb, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _BreakupMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _LayerMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
     - _AlphaClip: 1
     - _BandPaint: 0.4
+    - _BandSoftness: 0.55
+    - _BreakupScale: 0.33
     - _Cull: 0
     - _Cutoff: 0.45
+    - _Drips: 0
+    - _EdgeWear: 0
     - _EmissionFromMap: 0
+    - _GroundGrime: 0
+    - _LayerAmount: 0
+    - _LayerScale: 1
+    - _LayerVertex: 0
     - _RimPower: 3.5
     - _RimStrength: 0
+    - _TopMoss: 0
     - _Translucency: 0.15
     - _VertexTint: 1
+    - _Weathered: 0
     - _WindStrength: 0.09
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
+    - _MossColor: {r: 0.43999997, g: 0.4699999, b: 0.26999995, a: 1}
     - _RimColor: {r: 1, g: 0.9, b: 0.82, a: 1}
-    - _ShadowTint: {r: 0.627451, g: 0.4392157, b: 0.6901961, a: 1}
+    - _ShadowTint: {r: 0.52156866, g: 0.50980395, b: 0.57254905, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

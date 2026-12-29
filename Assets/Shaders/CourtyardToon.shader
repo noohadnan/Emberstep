@@ -15,6 +15,22 @@ Shader "Emberstep/CourtyardToon"
         _VertexTint ("Vertex Color Amount", Range(0, 1)) = 0
         _EmissionFromMap ("Emission Masked By Texture", Range(0, 1)) = 0
 
+        _BandSoftness ("Band Softness", Range(0, 1)) = 0.55
+
+        [Header(Weathering)]
+        [Toggle(_WEATHERED)] _Weathered ("Weathered", Float) = 0
+        [NoScaleOffset] _BreakupMap ("Breakup (R blotch, G wear, B drips)", 2D) = "gray" {}
+        _BreakupScale ("Breakup Scale", Float) = 0.33
+        _GroundGrime ("Dirt Near Ground", Range(0, 1)) = 0
+        _Drips ("Drips Below Ledges", Range(0, 1)) = 0
+        _TopMoss ("Moss On Top Faces", Range(0, 1)) = 0
+        _EdgeWear ("Edge Wear", Range(0, 1)) = 0
+        _MossColor ("Moss Color", Color) = (0.44, 0.47, 0.27, 1)
+        [NoScaleOffset] _LayerMap ("Second Layer", 2D) = "white" {}
+        _LayerScale ("Layer Tiling", Float) = 1
+        _LayerAmount ("Layer Coverage", Range(0, 1)) = 0
+        _LayerVertex ("Layer Vertex Alpha Boost", Range(0, 1)) = 0
+
         [Header(Foliage and Cloth)]
         [Toggle(_ALPHATEST_ON)] _AlphaClip ("Alpha Clip", Float) = 0
         _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.45
@@ -33,6 +49,9 @@ Shader "Emberstep/CourtyardToon"
 
         TEXTURE2D(_BaseMap);
         SAMPLER(sampler_BaseMap);
+        TEXTURE2D(_BreakupMap);
+        TEXTURE2D(_LayerMap);
+        SAMPLER(sampler_LayerMap);
 
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
@@ -40,6 +59,17 @@ Shader "Emberstep/CourtyardToon"
             half4 _ShadowTint;
             half4 _RimColor;
             half4 _EmissionColor;
+            half4 _MossColor;
+            half  _BandSoftness;
+            half  _Weathered;
+            float _BreakupScale;
+            half  _GroundGrime;
+            half  _Drips;
+            half  _TopMoss;
+            half  _EdgeWear;
+            float _LayerScale;
+            half  _LayerAmount;
+            half  _LayerVertex;
             half  _RimStrength;
             half  _RimPower;
             half  _BandPaint;
@@ -78,6 +108,8 @@ Shader "Emberstep/CourtyardToon"
             #pragma vertex vert
             #pragma fragment frag
             #pragma shader_feature_local_fragment _ALPHATEST_ON
+            #pragma shader_feature_local_fragment _WEATHERED
+            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
@@ -99,6 +131,7 @@ Shader "Emberstep/CourtyardToon"
                 float3 positionWS  : TEXCOORD0;
                 float3 normalWS    : TEXCOORD1;
                 float3 uvFog       : TEXCOORD2;
+                float2 uvRaw       : TEXCOORD3;
                 half4  color       : COLOR;
             };
 
@@ -110,9 +143,50 @@ Shader "Emberstep/CourtyardToon"
                 OUT.positionWS = positionWS;
                 OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
                 OUT.uvFog = float3(TRANSFORM_TEX(IN.uv, _BaseMap), ComputeFogFactor(OUT.positionHCS.z));
+                OUT.uvRaw = IN.uv;
                 OUT.color = IN.color;
                 return OUT;
             }
+
+            #ifdef _WEATHERED
+            // One set of ageing rules for the whole environment: this is what ties unrelated props together.
+            half3 Weather(half3 albedo, half3 tint, Varyings IN, float3 N)
+            {
+                half3 fine = SAMPLE_TEXTURE2D(_BreakupMap, sampler_LayerMap, IN.uvRaw * _BreakupScale).rgb;
+                half big = SAMPLE_TEXTURE2D(_BreakupMap, sampler_LayerMap, IN.positionWS.xz * 0.055 + IN.positionWS.y * 0.041).r;
+                half blotch = fine.r * 0.55 + big * 0.45;
+
+                // Second material showing through (brick under plaster, turf over paving) with a small lip.
+                if (_LayerAmount > 0.001)
+                {
+                    half k = blotch + IN.color.a * _LayerVertex - (1.0 - _LayerAmount);
+                    half3 layer = SAMPLE_TEXTURE2D(_LayerMap, sampler_LayerMap, IN.uvRaw * _LayerScale).rgb * tint;
+                    k += (Luminance(layer) - 0.3) * 0.12;
+                    k += clamp(0.27 - Luminance(albedo), -0.05, 0.14) * _LayerVertex; // turf takes hold in the dark joints first
+                    albedo *= 1.0 - 0.28 * smoothstep(-0.05, 0.0, k) * (1.0 - smoothstep(0.0, 0.025, k));
+                    albedo = lerp(albedo, layer, smoothstep(0.0, 0.025, k));
+                }
+
+                albedo *= lerp(0.90, 1.06, big);
+
+                // Rounded edges rub back to a paler tone.
+                half curvature = length(fwidth(N)) / max(length(fwidth(IN.positionWS)), 1e-5);
+                half worn = smoothstep(9.0, 24.0, curvature) * smoothstep(0.25, 0.6, fine.g) * _EdgeWear;
+                albedo = lerp(albedo, albedo * 1.25 + 0.07, worn);
+
+                // Rain drips start under ledges, where the vertex shade is darkest.
+                half ledge = saturate((1.0 - IN.color.g) * 1.8);
+                albedo *= 1.0 - _Drips * 0.42 * ledge * smoothstep(0.42, 0.72, fine.b);
+
+                // Splashed dirt and damp climbing from the ground.
+                half low = saturate(1.0 - IN.positionWS.y / 0.95) * (1.0 - 0.7 * saturate(N.y));
+                half dirt = smoothstep(0.42, 0.78, low * 0.75 + blotch * 0.42) * _GroundGrime;
+                albedo = lerp(albedo, albedo * half3(0.60, 0.56, 0.42), dirt);
+
+                half moss = smoothstep(0.45, 0.8, N.y) * smoothstep(1.0 - _TopMoss, 1.0 - _TopMoss + 0.08, blotch);
+                return lerp(albedo, _MossColor.rgb * (0.75 + 0.5 * fine.g), moss * 0.85);
+            }
+            #endif
 
             half4 frag(Varyings IN) : SV_Target
             {
@@ -121,10 +195,15 @@ Shader "Emberstep/CourtyardToon"
                 clip(tex.a * _BaseColor.a - _Cutoff);
                 #endif
 
-                half3 albedo = tex.rgb * _BaseColor.rgb * lerp(half3(1, 1, 1), IN.color.rgb, _VertexTint);
+                half3 tint = _BaseColor.rgb * lerp(half3(1, 1, 1), IN.color.rgb, _VertexTint);
+                half3 albedo = tex.rgb * tint;
 
                 float3 N = normalize(IN.normalWS);
                 float3 V = normalize(GetWorldSpaceViewDir(IN.positionWS));
+
+                #ifdef _WEATHERED
+                albedo = Weather(albedo, tint, IN, N);
+                #endif
 
                 Light mainLight = GetMainLight(TransformWorldToShadowCoord(IN.positionWS));
 
@@ -132,19 +211,24 @@ Shader "Emberstep/CourtyardToon"
                 half paint = (sqrt(Luminance(tex.rgb)) - 0.7) * _BandPaint;
                 half ndotl = dot(N, mainLight.direction) + paint;
 
-                // Three crisp bands; cast shadows get a single clean edge.
-                half bandMid = smoothstep(-0.04, 0.01, ndotl);
-                half bandHigh = smoothstep(0.42, 0.47, ndotl);
+                // Three painted bands; softness blends them the way a brush would without losing the steps.
+                half soft = _BandSoftness * 0.16;
+                half bandMid = smoothstep(-0.04 - soft, 0.01 + soft, ndotl);
+                half bandHigh = smoothstep(0.42 - soft * 1.4, 0.47 + soft * 1.4, ndotl);
                 bandMid = max(bandMid, _Translucency);
-                half shadow = smoothstep(0.30, 0.62, mainLight.shadowAttenuation);
+                half shadow = smoothstep(0.12, 0.88, mainLight.shadowAttenuation);
                 half toonFactor = (bandMid * 0.58 + bandHigh * 0.42) * shadow;
 
-                half3 shadowCol = albedo * _ShadowTint.rgb;
-                half3 litCol = albedo * mainLight.color;
+                // Contact shading, tinted warm so corners look painted rather than dirty.
+                half ao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(IN.positionHCS)).indirectAmbientOcclusion;
+                half3 contact = lerp(half3(0.42, 0.36, 0.36), half3(1, 1, 1), ao);
+
+                half3 shadowCol = albedo * _ShadowTint.rgb * contact;
+                half3 litCol = albedo * mainLight.color * lerp(contact, half3(1, 1, 1), 0.35);
                 half3 color = lerp(shadowCol, litCol, toonFactor);
 
                 // Sky/ground ambient bounce
-                color += SampleSH(N) * albedo * 0.24;
+                color += SampleSH(N) * albedo * 0.24 * contact;
 
                 // Lanterns: two stepped pools of light instead of one hard disc
                 #ifdef _ADDITIONAL_LIGHTS

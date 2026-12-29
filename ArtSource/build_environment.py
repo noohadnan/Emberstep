@@ -126,7 +126,7 @@ class Module:
             mid = (A(*sect[j]) + A(*sect[q])) / 2 - np.mean(sect, 0)
             F = [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(n - 1)]; fm = frame(T[n // 2]); s.add(mat, V, F, UV, None, col, out=fm[:, 0] * mid[0] + fm[:, 1] * mid[1]); per += w
         for i, sg in ((0, -1), (n - 1, 1)): s.add(mat, rings[i], [tuple(range(m))] if m <= 4 else [(0, a, a + 1) for a in range(1, m - 1)], [(a * uv, b * uv) for a, b in sect], None, col, out=T[i] * sg)
-    def quad(s, mat, P, UV=((0, 0), (1, 0), (1, 1), (0, 1)), out=(0, 1, 0), **k): s.add(mat, P, [(0, 1, 2, 3)], UV, None, out=out, **k)
+    def quad(s, mat, P, UV=((0, 0), (1, 0), (1, 1), (0, 1)), out=(0, 1, 0), col=(1, 1, 1), **k): s.add(mat, P, [(0, 1, 2, 3)], UV, None, C=col, out=out, **k)
     def rock(s, mat, c, size, uv=.6, col=(1, 1, 1), n=5):
         """Boulder: a sphere chopped by random planes, faceted so the cel bands read as chisel cuts."""
         g = np.linspace(-1, 1, n); P = []; F = []
@@ -279,24 +279,29 @@ def lantern(m, c, k=1.):
 
 # ---------- courtyard ----------
 def polar(r, deg, y=0): a = radians(deg); return A(r * sin(a), y, r * cos(a))
-def disc(m, mat, rs, segs, y, uv, shade):
-    V, UV, C = [], [], []
+def disc(m, mat, rs, segs, y, uv, shade, cover=None):
+    V, UV, C, W = [], [], [], []
     for r in rs:
-        for j in range(segs): p = polar(r, j * 360 / segs, y); V.append(p); UV.append(uv(p)); C.append([shade(r)] * 3)
-    F = [(i * segs + j, i * segs + (j + 1) % segs, (i + 1) * segs + (j + 1) % segs, (i + 1) * segs + j) for i in range(len(rs) - 1) for j in range(segs)]; m.add(mat, V, F, UV, np.tile(UP, (len(V), 1)), C)
+        for j in range(segs): p = polar(r, j * 360 / segs, y); V.append(p); UV.append(uv(p)); C.append([shade(r)] * 3); W.append(cover(p, r) if cover else 0)
+    F = [(i * segs + j, i * segs + (j + 1) % segs, (i + 1) * segs + (j + 1) % segs, (i + 1) * segs + j) for i in range(len(rs) - 1) for j in range(segs)]; m.add(mat, V, F, UV, np.tile(UP, (len(V), 1)), C, np.array(W, float))
+TREES = ((9.1, 10.1), (-9.1, 10.1), (9.1, -10.1), (-9.1, -10.1))
+def turf(p, r):
+    """How overgrown the paving is here: thick by the wall and under trees, trodden clean on the routes."""
+    t = min(math.hypot(p[0] - a, p[2] - b) for a, b in TREES); k = max(np.clip((r - 12.2) / 2.6, 0, 1), np.clip(1.25 - (t - 1.4) / 2.6, 0, 1)); route = min(abs(p[0]), abs(p[2]))
+    return float(k * np.clip((route - 1.2) / 1.6, .15, 1))
 def floor():
     m = Module("Courtyard_Floor", 3)
-    disc(m, "Env_Flagstone", [.01, 5, 6, 6.6, 9, 12, 14, 15, 15.7, 17], 96, 0, lambda p: (p[0] / 6, p[2] / 6), lambda r: 1 - .38 * max(0, (r - 13.6) / 2) if r > 13.6 else (.86 if 5.5 < r < 6.3 else 1))
+    disc(m, "Env_Paving", np.concatenate([[.01, 5], np.arange(5.9, 17.1, .37)]), 150, 0, lambda p: (p[0] / 4, p[2] / 4), lambda r: 1 - .3 * max(0, (r - 14.4) / 1.2) if r > 14.4 else 1, turf)
     for q in range(4):
-        m.at(yaw=q * 90); z0, z1 = 5.8, 15.6 if q else 15.0; zs = np.linspace(z0, z1, 9)
-        V = [(sx * 1.62, .035, z) for z in zs for sx in (-1, 1)]; sh = [1 - .3 * max(0, z - 14) / 1.6 for z in zs for _ in (0, 1)]
-        m.add("Env_Slab", V, [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(8)], [(v[0] / 3.24 + .5, v[2] / 3.24) for v in V], np.tile(UP, (18, 1)), [(s, s, s) for s in sh])
+        m.at(yaw=q * 90); z0, z1 = 5.8, 15.6 if q else 15.0; zs = np.linspace(z0, z1, 15); xs = (-1.62, -1.1, 0, 1.1, 1.62); k = len(xs)
+        V = [(x, .035, z) for z in zs for x in xs]; m.add("Env_Slab", V, [(a * k + b, a * k + b + 1, a * k + k + b + 1, a * k + k + b) for a in range(14) for b in range(k - 1)], [(v[0] / 3.24 + .5, v[2] / 3.24) for v in V], np.tile(UP, (len(V), 1)), W=[.42 if abs(v[0]) > 1.5 else .12 if abs(v[0]) > 1 else 0 for v in V])
         z = z0 + .15
         while z < z1 - .2:
-            L = min(1.0 + m.rng.random() * .5, z1 - z)
-            for sx in (-1, 1): m.box(STONE, (sx * 1.76, .02, z + L / 2), (.27, .15, L - .025), bev=.03, uv=.8, jitter=.14)
+            L = min(.7 + m.rng.random() * .7, z1 - z)
+            for sx in (-1, 1):
+                if m.rng.random() > .06: m.box(STONE, (sx * (1.76 + m.rng.normal() * .012), .012 + m.rng.random() * .02, z + L / 2), (.27, .15, L - .03), rotY(m.rng.normal() * 1.2), bev=.035, uv=.4, jitter=.12)
             z += L
-    m.at(); R = 6.05; uv = lambda p: (p[0] / 12 + .5, p[2] / 12 + .5); disc(m, "Env_Medallion", [.01, 3, R - .08], 96, .06, uv, lambda r: 1)
+    m.at(); R = 6.05; uv = lambda p: (p[0] / 12 + .5, p[2] / 12 + .5); disc(m, "Env_Medallion", [.01, 3, 5, R - .08], 96, .06, uv, lambda r: 1, lambda p, r: .12 if r > 5.5 else 0)
     V = [polar(r, j * 360 / 96, y) for r, y in ((R - .08, .06), (R, 0)) for j in range(96)]; m.add("Env_Medallion", V, [(j, (j + 1) % 96, 96 + (j + 1) % 96, 96 + j) for j in range(96)], [uv(p * .985) for p in V], None, (.8, .8, .8), out=lambda p: p * A(1, 0, 1) + UP)
     m.export()
 
@@ -312,7 +317,7 @@ def wall():
             m.add(mat, V, [(2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2) for j in range(n)], UV, None, C, out=lambda p, d=d: nrm(p * A(1, 0, 1)) * d[0] + UP * d[1]); L += w
     arc("Env_Masonry", [(15.36, -.05), (15.46, .5), (15.52, .98)], .42, [.55, .95, 1]); arc(STONE, [(15.44, .98), (15.40, 1.02), (15.40, 1.12), (15.44, 1.16), (15.75, 1.16)], .7, [.7, .9, 1, 1, .8])
     arc("Env_Plaster", [(15.70, 1.14), (15.70, 1.5), (15.70, 2.6), (15.70, 3.1)], .5, [.78, 1, .96, .55]); arc(DARK, [(15.70, 2.36), (15.62, 2.36), (15.62, 2.46), (15.70, 2.46)], 1.)
-    arc(RED, [(15.75, 2.96), (15.54, 2.96), (15.50, 3.0), (15.50, 3.2), (15.54, 3.24), (15.7, 3.24)], 1.); arc(DARK, [(15.7, 3.46), (15.0, 3.30)], 1., [.45, .7])
+    arc(RED, [(15.75, 2.96), (15.54, 2.96), (15.50, 3.0), (15.50, 3.2), (15.54, 3.24), (15.7, 3.24)], 1.); arc(DARK, [(15.7, 3.46), (15.0, 3.30)], 1., [.45, .7]); arc(DARK, [(15.72, 3.05), (15.72, 3.62)], 1., [.6, .45])
     arc("Env_Masonry", [(16.6, -.6), (16.5, 1.1)], .42, inward=False); arc("Env_Plaster", [(16.4, 1.1), (16.4, 3.4)], .5, inward=False)
     prof = lambda t: (.98 * (1 - t), 3.32 + .66 * (t * .55 + .45 * t ** 1.8))         # coping slope
     tiles = 316
@@ -320,7 +325,7 @@ def wall():
         xs = [(a0 + (a1 - a0) * (i + f) / tiles, bump(f) * .95, i + f) for i in range(tiles) for f in TS] + [(a1, 0, tiles)]; V, UV, C = [], [], []
         for a, b, k in xs:
             for r in range(6): t = r / 5; o, y = prof(t); V.append(polar(16 + sg * o, a, y + b)); UV.append((k / 4, t * 1.18 / 1.2 + .02)); C.append((.82 + .18 * t,) * 3)
-        m.add("Env_RoofTeal", V, [(i * 6 + j, i * 6 + 6 + j, i * 6 + 7 + j, i * 6 + j + 1) for i in range(len(xs) - 1) for j in range(5)], UV, None, C, out=lambda p, sg=sg: UP + nrm(p * A(1, 0, 1)) * sg * .5)
+        m.add("Env_Roof", V, [(i * 6 + j, i * 6 + 6 + j, i * 6 + 7 + j, i * 6 + j + 1) for i in range(len(xs) - 1) for j in range(5)], UV, None, C, out=lambda p, sg=sg: UP + nrm(p * A(1, 0, 1)) * sg * .5)
     arc(DARK, [(15.03, 3.20), (15.0, 3.36)], 1.)
     for i in range(tiles):
         a = a0 + (a1 - a0) * (i + .5) / tiles; c = polar(15.005, a, 3.345); t = nrm(np.cross(UP, c)); o = -nrm(c * A(1, 0, 1)); ring = [c + (t * cos(q) + UP * sin(q)) * .085 for q in np.arange(8) * pi / 4]
@@ -330,11 +335,19 @@ def wall():
     N = 32
     for i in range(N + 1):
         a = a0 + 1.0 + (a1 - a0 - 2) * i / N; R = rotY(a); end = i in (0, N); w = .46 if end else .30
+        if not end and min(abs(a - q) for q in (90, 180, 270)) < 7: continue
         m.box(RED, polar(15.60, a, 2.1), (w, 1.95 if not end else 2.4, .30), R, bev=.035); m.box(STONE, polar(15.54, a, .62), (w + .2, 1.34, .44), R, bev=.05, uv=.7); m.box(GOLD, polar(15.60, a, 1.38), (w + .03, .10, .33), R, bev=.012)
         m.box(DARK, polar(15.52, a, 2.98), (w + .34, .14, .40), R, bev=.02)
         if i == N: break
         b = a + (a1 - a0 - 2) / N / 2; Rb = rotY(b)
-        if i % 4 == 2:       # lit lattice window
+        if min(abs(b - q) for q in (90, 180, 270)) < 8: continue
+        if i % 5 == 3 and i % 4 != 2:       # half-timbered bay
+            r = Rb @ A(1, 0, 0); c = polar(15.62, b, 1.9)
+            for sx in (-1, 1): m.beam(RED, c + r * sx * 1.25 - UP * .7, c + r * sx * .15 + UP * .42, .13, .1, bev=.02)
+        if i % 7 == 5 and i % 4 != 2 and i % 5 != 3:       # patched plaster: rough boards nailed over a hole
+            r = Rb @ A(1, 0, 0); c = polar(15.60, b, 1.75)
+            for q in range(3): m.beam(NAT, c + UP * (q * .27 - .2) - r * (.5 + .1 * m.rng.random()), c + UP * (q * .27 - .2 + m.rng.normal() * .05) + r * (.5 + .12 * m.rng.random()), .045, .22, bev=.012, jitter=.25)
+        if i % 4 == 2:       # lattice window
             o = -polar(1, b); r = Rb @ A(1, 0, 0); c = polar(15.66, b, 1.86); m.quad("Env_Shoji", [c + r * sx * .95 + UP * sy * .44 for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))], ((0, .2), (2, .2), (2, 1), (0, 1)), out=o)
             for sy in (-.47, .47): m.box(DARK, c + UP * sy + o * .02, (2.08, .1, .14), Rb, bev=.015)
             for sx in (-1, 0, 1): m.box(DARK, c + r * sx * .99 + o * .02, (.09, .98, .13), Rb, bev=.015)
@@ -374,7 +387,7 @@ def stone_lantern():
     for i in range(6): p = polar(.70, i * 60, 2.09); m.tube(STONE, [p - nrm(p * A(1, 0, 1)) * .12, p, p + nrm(p * A(1, 0, 1)) * .07 + UP * .10], [.07, .07, .04], 6)
     m.lathe(STONE, [(.10, 2.46), (.17, 2.54), (.18, 2.62), (.10, 2.74), (.0, 2.86)], 12); m.rock("Env_Moss", (.3, .2, .35), (.22, .08, .2)); m.export()
 
-def tree(name, seed, planter=True, h=3.3, spread=2.5):
+def tree(name, seed, planter=True, h=3.3, spread=2.5, leaf="Env_Maple", cells=((0, 0), (0, 1), (1, 1)), dark=(.15, .022, .024), mid=(.52, .085, .045), top=(.24, .17, .03)):
     m = Module(name, seed); rng = m.rng; tips = []
     def limb(p, d, L, r, depth):
         n = 7 if depth == 0 else 5; P = [p]; d = nrm(d)
@@ -392,9 +405,9 @@ def tree(name, seed, planter=True, h=3.3, spread=2.5):
     for i in range(6): a = i * 60 + rng.random() * 30; d = polar(1, a); m.tube("Env_Bark", [UP * (base + .55) + d * .2, UP * (base + .18) + d * .52, UP * (base - .08) + d * .95], [.19, .13, .04], 7, uv=.5, col=(.72, .72, .72))
     core = np.mean(tips, 0) - UP * .6
     for t in tips:
-        p = t + UP * .15; R = A(1.05, .62, 1.05) * (.9 + .35 * rng.random()); q = np.clip((p[1] - core[1]) / 1.8, 0, 1)
-        hue = rng.random(); m.puff("Env_Maple", p, R, 36, core, ((0, 0), (0, 1), (1, 1)), A(.20, .022, .075) + A(.10, .01, .0) * q, A(.74, .05, .07) + A(.21, .10, .01) * q * (.4 + .9 * hue), .7, (.85, 1.2))
-    m.puff("Env_Maple", core + UP * .9, A(1.6, .8, 1.6), 60, core, ((0, 0), (0, 1), (1, 1)), A(.20, .022, .075), A(.92, .12, .08), .6, (.85, 1.2))
+        p = t + UP * .15; R = A(1.05, .78, 1.05) * (.9 + .35 * rng.random()); q = np.clip((p[1] - core[1]) / 1.8, 0, 1)
+        hue = rng.random(); m.puff(leaf, p, R, 40, core, cells, A(*dark) * (1 + .6 * q), A(*mid) + A(*top) * q * (.3 + hue), .7, (.8, 1.15))
+    m.puff(leaf, core + UP * .9, A(1.6, .8, 1.6), 60, core, cells, A(*dark), A(*mid) + A(*top) * .6, .6, (.8, 1.15))
     if planter:
         for i in range(14):
             a = i * 360 / 14; m.box(STONE, polar(1.42, a, .19), (.60, .42, .30), rotY(a), bev=.04, uv=.7, jitter=.16); m.box(STONE, polar(1.42, a + 1.5, .44), (.625, .10, .40), rotY(a + 1.5), bev=.03, uv=.7, jitter=.12)
@@ -417,6 +430,10 @@ def shrubs():
             R = A(.62, .42, .5) * (.75 + .5 * rng.random()); c = p + UP * R[1] * .8; m.puff("Env_Shrub", c, R, 26, c, ((1, 0),), (.36, .42, .5), (1, 1, .8), .25, (.55, .8))
         if k > .45: m.rock("Env_Rock", p + polar(.5, rng.random() * 360, .12), A(.42, .32, .38) * (.6 + .7 * rng.random()))
         for _ in range(3): tuft(m, p + polar(.35 + .35 * rng.random(), rng.random() * 360, -.02), .28 + .22 * rng.random())
+    for a0, span, drop in ((24, 5, 1.7), (52, 3.5, 1.0), (77, 3, 1.9), (112, 5, 1.3), (139, 4, 2.1), (168, 3, 1.5), (205, 5, 1.9), (232, 3.5, 1.1), (262, 3, 1.7), (297, 5, 1.4), (333, 5, 2.0)):
+        for k in range(46):     # ivy spilling over the coping and down the plaster
+            t = rng.random(); a = a0 + rng.normal() * span * .5; fall = drop * (1 - min(1, abs(a - a0) / span)) * (.5 + .5 * rng.random()); y = 3.42 - fall * t; top = t < .22; p = polar(15.1 + .3 * rng.random() if top else 15.56 if y < 2.95 else 15.2, a, y + (.12 if top else 0)); o = -polar(1, a)
+            c = .5 + .5 * rng.random(); m.card("Env_Shrub", p, nrm(o + UP * (.9 if top else .15) + rng.normal(size=3) * .25), .34 + .22 * rng.random(), (1, 0), (c, c, c * .85), nrm(o + UP * .6), .12, rng.random() * 6.28)
     m.export()
 
 def leaves():
@@ -464,52 +481,152 @@ def props():
         else: P = [t, t + d * .2 + A(.02, 0, 0), t + d * .42 + A(.09, 0, 0), t + d * .58 + A(.2, 0, 0)]; m.extrude("Env_Steel", P, [(-.045, 0), (0, .012), (.045, 0), (0, -.012)], scale=[1, 1.2, 1, .2])
     m.export()
 
+# ---------- lived-in pieces ----------
+CLAY = "Env_Clay"
+def pot(m, x, z, k, kind=0, y=0, plant=True):
+    pr = [[(.20, 0), (.36, .16), (.40, .36), (.33, .56), (.27, .62), (.33, .68), (.33, .72), (.27, .72), (.26, .64), (0, .64)], [(.26, 0), (.34, .30), (.38, .44), (.42, .46), (.42, .54), (.35, .54), (.34, .46), (0, .46)], [(.13, 0), (.24, .16), (.24, .34), (.12, .50), (.10, .60), (.15, .64), (.11, .64), (0, .60)]][kind]
+    m.lathe(CLAY, [(a * k, b * k) for a, b in pr], 16, (x, y, z), sharp=(3, 5, 6, 7), uv=.6, col=(A(1, 1, 1), A(.62, .66, .66), A(.8, .62, .5))[kind]); t = A(x, y + pr[-1][1] * k, z)
+    if not plant: return
+    if kind == 0:      # little cloud-pruned pine
+        P = [t, t + A(.05, .25, 0) * k, t + A(-.06, .5, .04) * k, t + A(.08, .75, 0) * k]; m.tube("Env_Bark", P, [.05 * k, .045 * k, .035 * k, .02 * k], 7, uv=.6)
+        for o, r in (((.24, .62, .05), .30), ((-.26, .55, 0), .26), ((.04, .92, 0), .32)): c = t + A(*o) * k; m.puff("Env_Shrub", c, A(r, r * .5, r) * k, 16, c, ((1, 0),), (.34, .40, .45), (.95, 1, .8), .12, (.24 * k, .36 * k))
+    else: c = t + UP * .18 * k; m.puff("Env_Shrub" if kind == 1 else "Env_Bloom", c, A(.34, .26, .34) * k, 20, c, ((1, 0),), (.4, .42, .45), (1, 1, .85), .2, (.28 * k, .42 * k))
+def sack(m, c, yaw, k=1.):
+    d = polar(1, yaw); m.tube("Env_Burlap", [A(*c) + d * a * k for a in (-.42, -.36, -.32, -.24, -.08, .1, .25, .33, .37, .44)], [.085 * k, .035 * k, .06 * k, .145 * k, .18 * k, .175 * k, .14 * k, .06 * k, .035 * k, .09 * k], 10, uv=1.2, col=A(1, 1, 1) * (.85 + .15 * m.rng.random()), lump=.06)
+def jar(m, x, y, z, k, col): m.lathe(CLAY, [(.07 * k, 0), (.13 * k, .10 * k), (.12 * k, .22 * k), (.06 * k, .28 * k), (.075 * k, .31 * k), (0, .31 * k)], 10, (x, y, z), sharp=(4,), col=col)
+def pots():
+    m = Module("Potted_Plants_A", 61); pot(m, 0, 0, 1.15, 0); pot(m, .62, -.18, .75, 1); pot(m, -.5, -.28, .7, 2, plant=False)
+    for _ in range(5): tuft(m, A(m.rng.normal() * .5, -.02, .15 + m.rng.random() * .2), .2)
+    m.export(); m = Module("Potted_Plants_B", 62); pot(m, 0, 0, 1.1, 1); pot(m, -.68, .02, .85, 2); pot(m, .55, .15, .6, 2, plant=False); m.export()
+def side_gate():
+    """Timber double door with its own little roof; gives the side paths somewhere to go."""
+    m = Module("Side_Gate", 63); z = 15.30
+    m.box(STONE, (0, .07, 15.0), (3.5, .2, .8), bev=.04, uv=.4); m.box(STONE, (0, .17, 15.25), (2.9, .22, .5), bev=.04, uv=.4)
+    for sx in (-1, 1):
+        m.box(DARK, (sx * 1.42, 1.62, z), (.34, 2.85, .42), bev=.04); m.box(STONE, (sx * 1.42, .34, z), (.54, .5, .62), bev=.05, uv=.4); m.box(RED, (sx * .60, 1.52, z + .06), (1.18, 2.5, .10), bev=.015, uv=.8)
+        for y in (.62, 1.5, 2.45): m.box(DARK, (sx * .60, y, z), (1.14, .13, .06), bev=.015); [m.lathe(GOLD, [(.045, 0), (.035, .025), (0, .04)], 8, (sx * .60 + dx, y, z - .03), R=np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)) for dx in (-.42, -.14, .14, .42)]
+        a = np.arange(13) / 12 * 2 * pi; m.tube(GOLD, [A(sx * .16 + .09 * sin(t), 1.32 + .09 * cos(t), z - .07) for t in a], [.016] * 13, 6, cap=False); m.lathe(GOLD, [(.07, 0), (.05, .03), (0, .05)], 10, (sx * .16, 1.42, z - .02), R=np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float))
+        m.beam(DARK, (sx * 1.42, 2.55, z - .1), (sx * 1.42, 2.95, z - .62), .13, .13)
+    m.box(DARK, (0, 2.95, z), (3.5, .30, .44), bev=.04); m.box(RED, (0, 3.18, z), (3.2, .16, .36), bev=.03)
+    for i in range(9): m.box(DARK, (-1.5 + i * .375, 3.32, z - .28), (.11, .12, .9), bev=.015)
+    for sg in (-1, 1):
+        n = 14; w = 4.1; V, UV = [], []; xs = [((i + f) / n * w - w / 2, bump(f), (i + f) / 4) for i in range(n) for f in TS] + [(w / 2, 0, n / 4)]
+        for x, b, k in xs:
+            for t in np.linspace(0, 1, 5): V.append((x, 3.40 + .62 * (t * .6 + .4 * t ** 2) + b + .10 * abs(2 * x / w) ** 4, z + sg * .86 * (1 - t))); UV.append((k, t * .9))
+        m.add("Env_Roof", V, [(i * 5 + j, i * 5 + 5 + j, i * 5 + 6 + j, i * 5 + j + 1) for i in range(len(xs) - 1) for j in range(4)], UV, None, [(.82 + .18 * v,) * 3 for _ in xs for v in np.linspace(0, 1, 5)], out=(0, 1, sg * .5))
+        m.quad(DARK, [(-w / 2, 3.38, z + sg * .84), (w / 2, 3.38, z + sg * .84), (w / 2, 3.95, z), (-w / 2, 3.95, z)], out=(0, -1, sg * .3), col=(.5, .5, .5))
+    m.extrude("Env_RoofRidge", [A(x * 2.15, 4.09 + .12 * abs(x) ** 3, z) for x in np.linspace(-1, 1, 11)], [(-.12, -.1), (.12, -.1), (.1, .1), (0, .15), (-.1, .1)])
+    m.box(DARK, (0, 2.62, z - .22), (1.0, .42, .06), bev=.02); m.box("Env_Plaster", (0, 2.62, z - .25), (.86, .30, .03), bev=.008)
+    for x in (-.24, 0, .24):     # three brushed characters
+        for dx, dy, w, h, t in ((0, .07, .13, .022, 4), (0, .0, .15, .024, -3), (0, -.01, .024, .19, 2), (-.04, -.07, .07, .02, 40), (.04, -.07, .07, .02, -40)): q = radians(t + m.rng.normal() * 5); m.box("Env_Black", (x + dx + m.rng.normal() * .008, 2.62 + dy, z - .268), (w, h, .006), np.array([[cos(q), -sin(q), 0], [sin(q), cos(q), 0], [0, 0, 1]]), bev=.002)
+    m.export()
+FLAGS = ((.40, .06, .04), (.56, .33, .10), (.20, .29, .36), (.72, .64, .50))
+def strings():
+    """Prayer-flag lines, all kept above head height so they never cover the fight."""
+    m = Module("Flag_Strings", 64); rng = m.rng
+    def line(a, b, sag, lanterns=False):
+        a, b = A(*a), A(*b); n = 24; ts = np.linspace(0, 1, n + 1); P = [a + (b - a) * t - UP * sag * 4 * t * (1 - t) for t in ts]; m.tube("Env_Black", P, [.012] * (n + 1), 4, cap=False); L = np.linalg.norm(b - a); k = int(L / (.95 if lanterns else .52)); d = nrm((b - a) * A(1, 0, 1)); off = rng.integers(4)
+        for i in range(1, k):
+            t = i / k; p = a + (b - a) * t - UP * sag * 4 * t * (1 - t)
+            if lanterns: lantern(m, p, .42); continue
+            if rng.random() < .1: continue
+            w, h = .15 + .03 * rng.random(), .32 + .1 * rng.random(); tw = nrm(d + rng.normal(size=3) * A(.25, .1, .25)); q = np.cross(d, UP) * rng.normal() * .10; c = A(*FLAGS[(i + off) % 4]) * (.8 + .4 * rng.random())
+            pointed = (i + off) % 3 == 0; lo = [p + tw * w * (.05 if pointed else .92) - UP * h + q, p - tw * w * (.05 if pointed else .92) - UP * h * .94 + q]; m.add("Env_Cloth", [p - tw * w, p + tw * w] + lo, [(0, 1, 2, 3)], [(0, 1), (.2, 1), (.2, .6), (0, .6)], None, np.minimum(c, 1), [0, 0, .5, .5], out=np.cross(d, UP))
+    T = lambda i, y: A(TREES[i][0], y, TREES[i][1])
+    line((-3.9, 5.15, 15.6), T(1, 4.5), .55); line((3.9, 5.15, 15.6), T(0, 4.5), .55); line(T(0, 4.6), polar(15.3, 80, 3.75), .5); line(T(1, 4.6), polar(15.3, 282, 3.75), .5); line(T(2, 4.6), polar(15.3, 100, 3.75), .5); line(T(3, 4.6), polar(15.3, 195, 3.75), .5)
+    line(polar(15.2, 20, 3.4), polar(15.2, 40, 3.4), .35, True); line(polar(15.2, 212, 3.4), polar(15.2, 236, 3.4), .4, True); line(polar(15.2, 128, 3.4), polar(15.2, 150, 3.4), .4, True); m.export()
+def stall():
+    """Tea stall: awning, counter, shelves of jars, stools."""
+    m = Module("Tea_Stall", 65); rng = m.rng
+    for sx in (-1, 1):
+        for z, h in ((.75, 2.60), (-.95, 2.08)): m.lathe(NAT, [(.055, 0), (.05, h)], 8, (sx * 1.5, 0, z)); m.box(STONE, (sx * 1.5, .06, z), (.26, .16, .26), bev=.03)
+        m.beam(NAT, (sx * 1.5, 2.56, .75), (sx * 1.5, 2.06, -.95), .07, .07)
+    m.beam(NAT, (-1.62, 2.08, -.95), (1.62, 2.08, -.95), .07, .07); m.beam(NAT, (-1.62, 2.58, .75), (1.62, 2.58, .75), .07, .07); n = 24
+    for band in range(12):
+        c = FLAGS[0] if band % 2 == 0 else FLAGS[3]; x0, x1 = -1.75 + band * 3.5 / 12, -1.75 + (band + 1) * 3.5 / 12; V, W, UV = [], [], []
+        for j, (z, y, w) in enumerate(((.95, 2.86, 0), (.35, 2.62, 0), (-.35, 2.42, 0), (-1.15, 2.20, 0), (-1.17, 1.90, .3))):
+            for x in (x0, x1): V.append((x, y, z)); W.append(w); UV.append((x * .3, y * .3 + z * .3))
+        m.add("Env_Cloth", V, [(2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2) for j in range(4)], UV, None, c, W, out=(0, 1, -.6))
+    m.box(NAT, (0, .92, -.5), (2.7, .08, .7), bev=.02); m.box(DARK, (0, .46, -.45), (2.5, .86, .5), bev=.02)
+    for i in range(4): m.box(NAT, (-.93 + i * .62, .46, -.72), (.5, .6, .04), bev=.015)
+    for y in (1.15, 1.65): m.box(NAT, (0, y, .62), (2.7, .05, .32), bev=.012)
+    for y in (.96, 1.175, 1.675):
+        for i in range(8):
+            if rng.random() > .2: jar(m, -1.15 + i * .33 + rng.normal() * .03, y, (-.35 if y < 1 else .62) + rng.normal() * .04, .8 + .5 * rng.random(), (A(1, 1, 1), A(.55, .62, .62), A(.75, .5, .4))[rng.integers(3)])
+    for x, z, h in ((-.7, -1.35, .46), (.35, -1.45, .46), (1.05, -1.25, .42)): m.lathe(NAT, [(.17, h - .07), (.19, h - .05), (.19, h), (0, h)], 14, (x, 0, z), sharp=(1, 2)); [m.beam(NAT, (x + .12 * cos(a), h - .06, z + .12 * sin(a)), (x + .19 * cos(a), 0, z + .19 * sin(a)), .045, .045, bev=.01) for a in (.5, 2.1, 3.7, 5.3)]
+    sack(m, (-1.75, .17, -.1), 80); sack(m, (-1.78, .47, -.05), 100, .95); lantern(m, (-1.0, 2.05, -.9), .6); lantern(m, (1.0, 2.05, -.9), .6); m.export()
+def clutter():
+    m = Module("Clutter_Firewood", 66); rng = m.rng
+    for r in range(5):
+        for i in range(8 - r % 2): c = A(-.95 + i * .27 + (r % 2) * .135, .13 + r * .225, 0); k = .115 + .02 * rng.random(); z = .42 + rng.normal() * .03; m.tube("Env_Bark", [c - A(0, 0, z), c + A(0, 0, z)], [k, k], 9, cap=False, uv=.6); [m.lathe(NAT, [(k, 0), (k * .9, .012), (0, .014)], 9, c + A(0, 0, sg * z), R=np.array([[1, 0, 0], [0, 0, -sg], [0, sg, 0]], float), col=(.95, .9, .8), sharp=(1,)) for sg in (-1, 1)]
+    for sx in (-1, 1): m.box(NAT, (sx * 1.14, .62, 0), (.08, 1.25, .08)); 
+    m.lathe("Env_Bark", [(.30, 0), (.26, .10), (.25, .45)], 12, (1.75, 0, -.25)); m.lathe(NAT, [(.25, .45), (0, .455)], 12, (1.75, 0, -.25)); m.beam(NAT, (1.72, .50, -.2), (2.25, .98, -.32), .04, .05); m.box("Env_Steel", (1.72, .54, -.2), (.05, .16, .26), rotY(12), bev=.02)
+    m.tube(NAT, [A(-1.55, .25, -.05), A(-1.42, 1.65, .36)], [.022, .018], 6); [m.beam("Env_Straw", (-1.56, .42, -.08), (-1.58 + .05 * a, .0, -.12 + .03 * (a % 2)), .03, .03, bev=.005) for a in range(-3, 4)]; m.export()
+    m = Module("Clutter_Sacks", 67); [sack(m, c, y) for c, y in (((0, .17, 0), 88), ((.02, .17, -.36), 94), ((.72, .17, -.1), 80), ((.05, .46, -.16), 100), ((.6, .45, -.12), 85), ((.32, .73, -.14), 92))]
+    for x, z, k in ((-.75, -.2, 1), (-1.2, .1, .8)): m.lathe("Env_Straw", [(.20 * k, 0), (.28 * k, .14 * k), (.30 * k, .30 * k), (.32 * k, .32 * k), (.27 * k, .33 * k), (.24 * k, .2 * k), (0, .2 * k)], 14, (x, 0, z), sharp=(3, 4), uv=2)
+    for sx in (-1, 1): m.beam(NAT, (1.55 + sx * .22, 0, -.35), (1.55 + sx * .19, 2.7, .52), .06, .07)
+    for i in range(8): t = (i + .7) / 8.6; m.beam(NAT, (1.33, 2.7 * t, -.35 + .87 * t), (1.77, 2.7 * t, -.35 + .87 * t), .045, .045, bev=.01)
+    m.lathe(NAT, [(.17, 0), (.21, .32), (.19, .32), (.17, .06), (0, .06)], 12, (2.25, 0, -.3), sharp=(1, 2, 3), wrap=2); m.lathe(DARK, [(.195, .20), (.21, .20), (.215, .25), (.20, .25)], 12, (2.25, 0, -.3), sharp=(1, 2)); m.tube(DARK, [A(2.25 + .2 * cos(a), .32 + .22 * sin(a), -.3) for a in np.linspace(0, pi, 9)], [.012] * 9, 5); m.export()
+    m = Module("Notice_Board", 68)
+    for sx in (-1, 1): m.box(DARK, (sx * .95, 1.05, 0), (.12, 2.1, .12)); m.box(STONE, (sx * .95, .08, 0), (.3, .2, .3), bev=.04)
+    m.box(NAT, (0, 1.35, 0), (1.8, 1.1, .06), uv=.8)
+    for sg in (-1, 1): m.box("Env_WoodRed", (0, 2.2, sg * .2), (2.4, .05, .48), np.array([[1, 0, 0], [0, cos(.45 * sg), -sin(.45 * sg)], [0, sin(.45 * sg), cos(.45 * sg)]]))
+    for x, y, w, h, c in ((-.55, 1.5, .42, .56, (.9, .86, .74)), (-.02, 1.38, .36, .5, (.8, .7, .5)), (.5, 1.55, .5, .34, (.92, .88, .78)), (.42, 1.12, .3, .3, FLAGS[0]), (-.4, 1.05, .34, .22, (.7, .66, .56))):
+        t = m.rng.normal() * .05; P = [A(x + (a * cos(t) - b * sin(t)) * w / 2, y + (a * sin(t) + b * cos(t)) * h / 2, -.04 - .012 * (b < 0)) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; m.quad("Env_Paper", P, ((0, 0), (.2, 0), (.2, .2), (0, .2)), out=(0, 0, -1), col=c); [m.box("Env_Black", (x, y + h * (.28 - .16 * q), -.052), (w * (.7 - .15 * (q % 2)), .018, .004), bev=.001) for q in range(4) if h > .3]
+    m.export()
+    m = Module("Rest_Bench", 69); m.box(NAT, (0, .44, 0), (1.9, .08, .46), bev=.025); [m.box(DARK, (sx * .75, .2, 0), (.10, .42, .38), bev=.02) for sx in (-1, 1)]; m.box("Env_Cloth", (-.5, .51, 0), (.5, .08, .42), bev=.035, col=FLAGS[0]); m.box("Env_Cloth", (.35, .52, .02), (.46, .1, .4), rotY(8), bev=.045, col=FLAGS[2]); m.lathe(CLAY, [(.05, .48), (.10, .54), (.09, .62), (.03, .66), (.02, .69), (0, .69)], 10, (-.03, 0, 0), col=(.6, .62, .6)); m.lathe(CLAY, [(.03, .48), (.045, .54), (.035, .54), (0, .5)], 8, (.82, 0, -.05)); m.export()
+def scatter():
+    m = Module("Ground_Scatter", 70); rng = m.rng
+    for i in range(230):
+        if i % 3: p = polar(12.9 + 2.2 * rng.random() ** .6, rng.random() * 360, .0)
+        else: q = TREES[rng.integers(4)]; p = A(q[0], 0, q[1]) + polar(1.75 + abs(rng.normal()) * .8, rng.random() * 360)
+        if np.hypot(p[0], p[2]) > 15.2 or min(abs(p[0]), abs(p[2])) < 2.1: continue
+        if i % 2: k = .03 + .06 * rng.random() ** 2; m.rock("Env_Rock", p + UP * k * .4, A(k * 1.3, k * .8, k), n=3, col=A(1, 1, 1) * (.85 + .15 * rng.random()))
+        else: tuft(m, p - UP * .02, .10 + .15 * rng.random())
+    for a, r in ((52, 11.9), (56, 12.4), (199, 12.2), (305, 12.0), (310, 12.6)): c = polar(r, a, .03); R = rotY(rng.random() * 360); m.quad("Env_Paper", [c + R @ A(x * .15, .015 * (x * z > 0), z * .11) for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))], ((0, 0), (.1, 0), (.1, .1), (0, .1)), col=(.9, .85, .72))
+    m.export()
 # ---------- backdrop ----------
-def vn(x, z, seed):
-    r = np.random.default_rng(seed).random((64, 64)); xi, zi = int(math.floor(x)), int(math.floor(z)); fx, fz = x - xi, z - zi; fx, fz = fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz); g = lambda a, b: r[(zi + b) % 64, (xi + a) % 64]
-    return (g(0, 0) * (1 - fx) + g(1, 0) * fx) * (1 - fz) + (g(0, 1) * (1 - fx) + g(1, 1) * fx) * fz
 def backdrop():
-    m = Module("Backdrop_Mountains", 21); S = 240; rs = np.concatenate([[16.4, 20, 25, 30, 36, 42, 48], np.linspace(52, 128, 30)]); H = np.zeros((len(rs), S)); P = np.zeros((len(rs), S, 3)); tb = [np.random.default_rng(40 + i).random((64, 64)) for i in range(6)]
+    m = Module("Backdrop_Mountains", 21); S = 400; rs = np.concatenate([[16.4, 20, 25, 30, 36, 42, 48], np.linspace(52, 136, 46)]); tb = [np.random.default_rng(40 + i).random((64, 64)) for i in range(6)]; rng = m.rng
     def noise(x, z, k):
         r = tb[k]; xi, zi = np.floor(x).astype(int), np.floor(z).astype(int); fx, fz = x - xi, z - zi; fx, fz = fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz); g = lambda a, b: r[(zi + b) % 64, (xi + a) % 64]
         return (g(0, 0) * (1 - fx) + g(1, 0) * fx) * (1 - fz) + (g(0, 1) * (1 - fx) + g(1, 1) * fx) * fz
-    th = np.arange(S) / S * 2 * pi
-    for i, r in enumerate(rs):
-        x, z = r * np.sin(th), r * np.cos(th); hill = -.12 + 5.0 * np.clip((r - 30) / 26, 0, 1) ** 1.4 * (.35 + noise(x / 11, z / 11, 0)); ridge = 0; amp = 1
-        for o in range(5): f = 26 / 2 ** o; ridge = ridge + amp * (1 - np.abs(noise(x / f + 9, z / f + 5, o + 1) * 2 - 1)) ** 2; amp *= .5
-        env = np.clip((r - 54) / 32, 0, 1) ** 1.2 * (1 - .5 * np.clip((r - 105) / 23, 0, 1)); y = hill + env * (ridge * 21) * (.55 + .75 * noise(x / 38 + 3, z / 38, 2)); P[i] = np.column_stack([x, y, z])
-    V, UV, C = {}, {}, {}
-    G = np.zeros_like(P); dr = np.gradient(P, axis=0); dt = np.roll(P, -1, 1) - np.roll(P, 1, 1); G = nrm(np.cross(dr, dt)); G[G[..., 1] < 0] *= -1
-    faces = {}
+    peaks = []                       # tall karst towers in loose groups, biggest ones furthest back
+    for g in range(11):
+        a0 = g * 360 / 11 + 13 + rng.normal() * 4
+        for i in range(5): r = 74 + 50 * rng.random(); peaks.append((*polar(r, a0 + rng.normal() * 9)[[0, 2]], 9 + 9 * rng.random(), (9 + 17 * rng.random()) * (.55 + r / 170)))
+    th = np.arange(S) / S * 2 * pi; Rg, Tg = np.meshgrid(rs, th, indexing='ij'); X, Z = Rg * np.sin(Tg), Rg * np.cos(Tg); wx = X + 5 * (noise(X / 6, Z / 6, 1) - .5); wz = Z + 5 * (noise(X / 6 + 7, Z / 6, 2) - .5)
+    Y = -.12 + 5.5 * np.clip((Rg - 30) / 30, 0, 1) ** 1.4 * (.35 + noise(X / 11, Z / 11, 0)); T = np.zeros_like(Y)
+    rough = .55 * np.abs(noise(X / 5, Z / 5, 4) - .5) + .35 * np.abs(noise(X / 2.2, Z / 2.2, 5) - .5)
+    for px, pz, w, h in peaks: d = np.hypot(wx - px, wz - pz) / w * (.86 + 1.1 * rough); T = np.maximum(T, h * (.8 * np.clip(1 - d ** 1.7, 0, 1) ** .8 + .2 * np.clip(1 - d / 1.9, 0, 1)))
+    q = T / 3.2 + 1.2 * noise(X / 9, Z / 9, 1); fr = q - np.floor(q); T = np.where(T > 1.5, T + 3.2 * .55 * (np.clip((fr - .25) / .5, 0, 1) - fr), T)      # rock ledges
+    Y = Y + T * (.86 + .28 * noise(X / 4, Z / 4, 3)); P = np.stack([X, Y, Z], -1); G = nrm(np.cross(np.gradient(P, axis=0), np.roll(P, -1, 1) - np.roll(P, 1, 1))); G[G[..., 1] < 0] *= -1; faces = {}
     for i in range(len(rs) - 1):
         for j in range(S):
-            q = [(i, j), (i + 1, j), (i + 1, (j + 1) % S), (i, (j + 1) % S)]
-            for t in ((0, 1, 2), (0, 2, 3)):
-                tri = [q[k] for k in t]; c = np.mean([P[a] for a in tri], 0); sl = np.mean([G[a][1] for a in tri]); jit = 5 * (noise(np.array([c[0] / 4]), np.array([c[2] / 4]), 3)[0] - .5)
-                faces.setdefault("Env_Snow" if c[1] + jit > 25 and sl > .42 else ("Env_Forest" if c[1] + jit < 11 or rs[i] < 50 else "Env_Mountain"), []).append(tri)
+            q = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+            for t in ((0, 1, 2), (0, 2, 3)): tri = [q[k] for k in t]; faces.setdefault("Env_Mountain" if np.mean([G[a, b % S][1] for a, b in tri]) < .62 and np.mean([P[a, b % S][1] for a, b in tri]) > 4 else "Env_Forest", []).append(tri)
     for mat, fs in faces.items():
-        ids = {}; VV, NN, UU = [], [], []; FF = []; k = 9. if mat != "Env_Forest" else 7.
+        ids = {}; VV, NN, UU, FF = [], [], [], []
         for tri in fs:
-            f = []
             for a in tri:
-                if a not in ids: ids[a] = len(VV); p = P[a]; VV.append(p); NN.append(G[a]); UU.append((radians(a[1] * 1.5) * 70 / k, (rs[a[0]] + p[1]) / k))
-                f.append(ids[a])
-            if max(a[1] for a in tri) == S - 1 and min(a[1] for a in tri) == 0: f = [len(VV) + n for n in range(3)]; [(VV.append(P[a]), NN.append(G[a]), UU.append((radians((a[1] or S) * 1.5) * 70 / k, (rs[a[0]] + P[a][1]) / k))) for a in tri]
-            FF.append(tuple(f))
+                if a not in ids: ids[a] = len(VV); p = P[a[0], a[1] % S]; VV.append(p); NN.append(G[a[0], a[1] % S]); UU.append((a[1] / S * 44, p[1] / 14) if mat == "Env_Mountain" else (p[0] / 9, p[2] / 9))
+            FF.append(tuple(ids[a] for a in tri))
         m.add(mat, VV, FF, UU, np.array(NN))
     m.export()
     m = Module("Backdrop_Clouds", 22)
     for i in range(13):
-        a = i * 360 / 13 + m.rng.random() * 14; r = 135 + 20 * m.rng.random(); w = 58 + 34 * m.rng.random(); c = polar(r, a, 40 + 26 * m.rng.random()); t = nrm(np.cross(UP, c)); f = 1 if m.rng.random() > .5 else -1; h = w * .5
+        a = i * 360 / 13 + m.rng.random() * 14; r = 142 + 14 * m.rng.random(); w = 58 + 34 * m.rng.random(); c = polar(r, a, 44 + 26 * m.rng.random()); t = nrm(np.cross(UP, c)); f = 1 if m.rng.random() > .5 else -1; h = w * .5
         m.quad("Env_CloudA" if i % 2 else "Env_CloudB", [c - t * w * f / 2 - UP * h / 2, c + t * w * f / 2 - UP * h / 2, c + t * w * f / 2 + UP * h / 2, c - t * w * f / 2 + UP * h / 2], out=-c * A(1, 0, 1))
     m.export()
 
 BUILD = {
     "floor": floor, "wall": wall, "torii": torii, "lantern": stone_lantern, "banner": banner, "props": props, "shrubs": shrubs, "leaves": leaves, "backdrop": backdrop,
+    "pots": pots, "gate": side_gate, "strings": strings, "stall": stall, "clutter": clutter, "scatter": scatter,
+    "tree_green": lambda: tree("Tree_Green", 47, planter=False, h=3.8, spread=3.0, leaf="Env_Shrub", cells=((1, 0),), dark=(.26, .30, .34), mid=(.72, .74, .58), top=(.26, .22, .08)),
     "maple_a": lambda: tree("Maple_A", 31), "maple_b": lambda: tree("Maple_B", 36), "maple_wild": lambda: tree("Maple_Wild", 44, planter=False, h=3.8, spread=3.0),
-    "north": lambda: pagoda("Pagoda_North", "Env_RoofRed", [(7.8, 5.2), (6.0, 4.4), (4.4, 3.6)], 1.3, 3.75, 51, spire=True),
-    "west": lambda: pagoda("Pavilion_West", "Env_RoofTeal", [(7.2, 4.8), (5.2, 3.4)], 1.2, 3.5, 52),
-    "east": lambda: pagoda("Dojo_East", "Env_RoofBlue", [(6.9, 4.6), (4.9, 3.3)], 1.2, 3.6, 53),
-    "south": lambda: pagoda("Teahouse_South", "Env_RoofGold", [(6.6, 4.4)], 1.0, 3.8, 54),
+    "north": lambda: pagoda("Pagoda_North", "Env_Roof", [(7.8, 5.2), (6.0, 4.4), (4.4, 3.6)], 1.3, 3.75, 51, spire=True),
+    "west": lambda: pagoda("Pavilion_West", "Env_Roof", [(7.2, 4.8), (5.2, 3.4)], 1.2, 3.5, 52),
+    "east": lambda: pagoda("Dojo_East", "Env_Roof", [(6.9, 4.6), (4.9, 3.3)], 1.2, 3.6, 53),
+    "south": lambda: pagoda("Teahouse_South", "Env_Roof", [(6.6, 4.4)], 1.0, 3.8, 54),
 }
 for key in (sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else BUILD): BUILD[key]()

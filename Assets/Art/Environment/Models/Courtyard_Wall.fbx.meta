@@ -32,6 +32,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Env_Roof
+    second: {fileID: 2100000, guid: 3c44c8ee9a0974220a03f6c144897299, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Env_RoofTeal
     second: {fileID: 2100000, guid: da886da2c46594d7ab18d6060f76fece, type: 2}
   - first:
@@ -49,6 +54,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Env_WoodDark
     second: {fileID: 2100000, guid: 5fe270c13a01044a3b5c914546e8b83b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Env_WoodNatural
+    second: {fileID: 2100000, guid: 99452659e80c2416da568ee8f0d8ad7e, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

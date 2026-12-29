@@ -22,6 +22,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Env_Paving
+    second: {fileID: 2100000, guid: 585e8a5bcc2ca4db9b2563c07899f360, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Env_Slab
     second: {fileID: 2100000, guid: c3162141b1ed344cd89caf2f4c4df175, type: 2}
   materials:

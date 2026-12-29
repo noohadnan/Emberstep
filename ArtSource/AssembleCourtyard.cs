@@ -14,7 +14,7 @@ public static class AssembleCourtyard
     const string Root = "Assets/Art/Environment/";
     static readonly string[] Cutouts = { "T_Foliage", "T_Leaf", "T_GrassTuft" };
 
-    public static string All() { Import(); Materials(); Remap(); return Place(); }
+    public static string All() { Import(); Materials(); Remap(); ContactShading(); Atmosphere(); return Place(); }
 
     public static string Import()
     {
@@ -25,7 +25,7 @@ public static class AssembleCourtyard
             string n = Path.GetFileNameWithoutExtension(path);
             bool alpha = Cutouts.Contains(n) || n.StartsWith("T_Cloud");
             ti.textureType = TextureImporterType.Default;
-            ti.sRGBTexture = true;
+            ti.sRGBTexture = n != "T_Breakup";
             ti.mipmapEnabled = true;
             ti.maxTextureSize = 2048;
             ti.npotScale = TextureImporterNPOTScale.None;
@@ -45,7 +45,7 @@ public static class AssembleCourtyard
     static Color Hex(string h) { ColorUtility.TryParseHtmlString(h, out var c); return c; }
 
     static Material Mat(string name, string tex, string tint, float band = 0.35f, bool cutout = false, float wind = 0, float translucency = 0,
-        string emission = null, float emissionPower = 0, string shadow = "#8F7DB4", float tiling = 1, bool twoSided = false)
+        string emission = null, float emissionPower = 0, string shadow = "#858292", float tiling = 1, bool twoSided = false)
     {
         string path = Root + "Materials/" + name + ".mat";
         Directory.CreateDirectory(Root + "Materials");
@@ -75,54 +75,71 @@ public static class AssembleCourtyard
         return m;
     }
 
+    /// <summary>Turns on the shared weathering for a material.</summary>
+    static void Age(Material m, float scale = 1, float grime = 0, float drips = 0, float moss = 0, float edge = 0,
+        string layer = null, float layerScale = 1, float coverage = 0, float vertexBoost = 0)
+    {
+        m.EnableKeyword("_WEATHERED"); m.SetFloat("_Weathered", 1);
+        m.SetTexture("_BreakupMap", AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "Textures/T_Breakup.png"));
+        m.SetFloat("_BreakupScale", .33f * scale);
+        m.SetFloat("_GroundGrime", grime); m.SetFloat("_Drips", drips); m.SetFloat("_TopMoss", moss); m.SetFloat("_EdgeWear", edge);
+        m.SetTexture("_LayerMap", layer == null ? null : AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "Textures/" + layer + ".png"));
+        m.SetFloat("_LayerScale", layerScale); m.SetFloat("_LayerAmount", coverage); m.SetFloat("_LayerVertex", vertexBoost);
+        EditorUtility.SetDirty(m);
+    }
+
     public static string Materials()
     {
-        Mat("Env_Flagstone", "T_Flagstone", "#DCDAE6");
-        Mat("Env_Slab", "T_Slab", "#F0E8E4");
-        Mat("Env_Medallion", "T_Medallion", "#FFFFFF");
-        Mat("Env_Masonry", "T_Masonry", "#E9E2F0");
-        Mat("Env_Granite", "T_Granite", "#F4ECF0");
-        Mat("Env_Trim", "T_Granite", "#FFEFD8");
-        Mat("Env_Moss", "T_Grass", "#D8E6B8");
-        Mat("Env_Rock", "T_Rock", "#F0E8F4");
-        Mat("Env_Plaster", "T_Plaster", "#FFF6E6");
-        Mat("Env_WoodRed", "T_Wood", "#A5483F");
-        Mat("Env_Vermilion", "T_Wood", "#DB4A38");
-        Mat("Env_WoodDark", "T_Wood", "#6B3A48");
-        Mat("Env_WoodNatural", "T_Wood", "#C4905F");
-        Mat("Env_Black", "T_Wood", "#3A3048");
-        Mat("Env_Bronze", "T_Granite", "#F2B552");
-        Mat("Env_Steel", "T_Granite", "#DDE6F4");
-        Mat("Env_RoofTeal", "T_RoofTile", "#35A79C");
-        Mat("Env_RoofBlue", "T_RoofTile", "#4286D2");
-        Mat("Env_RoofRed", "T_RoofTile", "#C4414F");
-        Mat("Env_RoofGold", "T_RoofTile", "#DD9E40");
-        Mat("Env_Bark", "T_Bark", "#EFE4E4");
-        Mat("Env_Maple", "T_Foliage", "#FFFFFF", 0.4f, true, 0.09f, 0.15f, shadow: "#A070B0");
-        Mat("Env_Maple2", "T_Plaster", "#C8283C");
-        Mat("Env_Shrub", "T_Foliage", "#8CB872", 0.5f, true, 0.05f, 0.2f, shadow: "#6F86A8");
-        Mat("Env_FallenLeaf", "T_Leaf", "#EC4650", 0.2f, true, translucency: 0.4f);
-        Mat("Env_Leaf", "T_Leaf", "#F6C566", 0.2f, true, translucency: 0.5f);
-        Mat("Env_GrassTuft", "T_GrassTuft", "#F2F6E0", 0.2f, true, 0.12f, 0.4f, shadow: "#6F86A8");
-        Mat("Env_Grass", "T_Grass", "#E4ECDC");
-        Mat("Env_Forest", "T_Grass", "#B9C4CE", 0.6f);
-        Mat("Env_Mountain", "T_Rock", "#C9BEDC", 0.6f);
-        Mat("Env_Snow", "T_Plaster", "#F6F2FF", 0.5f, shadow: "#A9A4DA");
-        Mat("Env_Shoji", "T_Shoji", "#FFF2DC", 0.1f, emission: "#FFC98A", emissionPower: 0.55f);
-        Mat("Env_Lantern", "T_Lantern", "#FFE4D4", 0.1f, emission: "#FFB48A", emissionPower: 1.5f);
-        Mat("Env_Glow", null, "#FFDE9C", 0, emission: "#FFD48A", emissionPower: 1.6f);
+        // Everything solid is weathered by the same rules; only the amounts differ.
+        Age(Mat("Env_Paving", "T_Paving", "#F2EEE4"), moss: 0, layer: "T_Grass", layerScale: 1.6f, coverage: .16f, vertexBoost: 1f);
+        Age(Mat("Env_Slab", "T_Slab", "#FFFAF0"), layer: "T_Grass", layerScale: 1.4f, coverage: .12f, vertexBoost: .8f);
+        Age(Mat("Env_Medallion", "T_Medallion", "#FFFAF0"), scale: 2f, layer: "T_Grass", layerScale: 5f, coverage: .08f, vertexBoost: .7f);
+        Age(Mat("Env_Masonry", "T_Masonry", "#EDE8DE"), grime: .8f, drips: .7f, moss: .45f);
+        Age(Mat("Env_Granite", "T_Granite", "#F2ECE0"), grime: .7f, drips: .5f, moss: .3f, edge: .7f);
+        Age(Mat("Env_Trim", "T_Granite", "#FFF4E0"), grime: .7f, drips: .7f, moss: .25f, edge: .7f);
+        Age(Mat("Env_Moss", "T_Grass", "#EEF0D4"));
+        Age(Mat("Env_Rock", "T_Rock", "#F0ECE4"), grime: .5f, moss: .5f, edge: .5f);
+        Age(Mat("Env_Plaster", "T_Plaster", "#FFF8EA"), grime: .9f, drips: .9f, layer: "T_Brick", layerScale: 1f, coverage: .16f);
+        Age(Mat("Env_WoodRed", "T_Wood", "#8E4238"), grime: .7f, drips: .6f, edge: .8f);
+        Age(Mat("Env_Vermilion", "T_Wood", "#B24A38"), grime: .7f, drips: .6f, edge: .9f);
+        Age(Mat("Env_WoodDark", "T_Wood", "#6A4E3C"), grime: .6f, drips: .5f, edge: .8f);
+        Age(Mat("Env_WoodNatural", "T_Wood", "#A8825C"), grime: .7f, drips: .5f, edge: .7f);
+        Mat("Env_Black", "T_Wood", "#3B3530");
+        Age(Mat("Env_Bronze", "T_Granite", "#D9A450"), drips: .6f, edge: .8f);
+        Age(Mat("Env_Steel", "T_Granite", "#C6CCD0"), edge: .8f);
+        Age(Mat("Env_Roof", "T_RoofTile", "#6F7F82"), drips: .4f, moss: .34f, edge: .5f);
+        Age(Mat("Env_RoofRidge", "T_Granite", "#77827F"), drips: .4f, moss: .3f, edge: .7f);
+        Age(Mat("Env_Bark", "T_Bark", "#F4EADC"), grime: .4f, moss: .4f);
+        Age(Mat("Env_Clay", "T_Granite", "#D9A277"), grime: .6f, drips: .6f, edge: .6f);
+        Age(Mat("Env_Burlap", "T_Plaster", "#A8967A"), grime: .7f);
+        Age(Mat("Env_Straw", "T_Bark", "#FFE0A0", tiling: 2), grime: .5f);
+        Mat("Env_Maple", "T_Foliage", "#FFFFFF", 0.4f, true, 0.09f, 0.15f);
+        Mat("Env_Maple2", "T_Plaster", "#A83A34");
+        Mat("Env_Shrub", "T_Foliage", "#8C9C5C", 0.5f, true, 0.05f, 0.2f);
+        Mat("Env_Bloom", "T_Foliage", "#C97A9E", 0.5f, true, 0.05f, 0.2f);
+        Mat("Env_FallenLeaf", "T_Leaf", "#C24A3C", 0.2f, true, translucency: 0.4f);
+        Mat("Env_Leaf", "T_Leaf", "#D9A560", 0.2f, true, translucency: 0.5f);
+        Mat("Env_GrassTuft", "T_GrassTuft", "#F4F2DC", 0.2f, true, 0.12f, 0.4f);
+        Mat("Env_Grass", "T_Grass", "#F4F2E0");
+        Mat("Env_Forest", "T_Grass", "#A9B8A8", 0.6f);
+        Mat("Env_Mountain", "T_Rock", "#B4C2D2", 0.6f);
+        Mat("Env_Shoji", "T_Shoji", "#FFF4E0", 0.1f, emission: "#FFC98A", emissionPower: 0.35f);
+        Mat("Env_Lantern", "T_Lantern", "#FFE4D4", 0.1f, emission: "#FFB48A", emissionPower: 1.1f);
+        Mat("Env_Glow", "T_Plaster", "#FFC98A", 0, emission: "#FFA24E", emissionPower: 1.0f);
         Mat("Env_Banner", "T_Banner", "#FFFFFF", 0.1f, wind: 0.35f, translucency: 0.45f, twoSided: true);
-        Mat("Env_Paper", "T_Plaster", "#FFFFFF", 0.1f, wind: 0.25f, translucency: 0.5f, twoSided: true);
-        Mat("Env_Rope", "T_Bark", "#F0CF92", tiling: 2);
+        Mat("Env_Cloth", "T_Plaster", "#FFFFFF", 0.1f, wind: 0.25f, translucency: 0.4f, twoSided: true);
+        Mat("Env_Paper", "T_Plaster", "#FFFFFF", 0.1f, wind: 0.05f, translucency: 0.3f, twoSided: true);
+        Mat("Env_Rope", "T_Bark", "#F0D8A4", tiling: 2);
         Mat("Env_CloudA", "T_CloudA", "#FFFFFF");
         Mat("Env_CloudB", "T_CloudB", "#FFFFFF");
         AssetDatabase.SaveAssets();
         return "ok";
     }
 
-    public static string Remap()
+    public static string Remap(string only = "")
     {
-        foreach (var path in Directory.GetFiles(Root + "Models", "*.fbx"))
+        AssetDatabase.Refresh();
+        foreach (var path in Directory.GetFiles(Root + "Models", "*.fbx").Where(f => only == "" || only.Split(',').Any(f.Contains)))
         {
             var mi = (ModelImporter)AssetImporter.GetAtPath(path);
             mi.bakeAxisConversion = false; // Blender already bakes Y-up
@@ -145,6 +162,48 @@ public static class AssembleCourtyard
         var m = AssetDatabase.LoadAssetAtPath<Material>(Root + "Materials/" + name + ".mat");
         if (m != null) mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), name), m);
         else Debug.LogError("No environment material for slot " + name);
+    }
+
+    /// <summary>Adds screen-space ambient occlusion to the 3D renderer once, tuned as soft contact shading.</summary>
+    public static string ContactShading()
+    {
+        var data = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.Universal.UniversalRendererData>("Assets/Settings/Renderer3D.asset");
+        var type = typeof(UnityEngine.Rendering.Universal.UniversalRendererData).Assembly.GetType("UnityEngine.Rendering.Universal.ScreenSpaceAmbientOcclusion");
+        var f = data.rendererFeatures.FirstOrDefault(x => x && x.GetType() == type);
+        if (f == null)
+        {
+            f = (UnityEngine.Rendering.Universal.ScriptableRendererFeature)ScriptableObject.CreateInstance(type);
+            f.name = "ContactShading";
+            AssetDatabase.AddObjectToAsset(f, data);
+            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(f, out string _, out long id);
+            var so = new SerializedObject(data);
+            var list = so.FindProperty("m_RendererFeatures"); list.arraySize++; list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = f;
+            var map = so.FindProperty("m_RendererFeatureMap"); map.arraySize++; map.GetArrayElementAtIndex(map.arraySize - 1).longValue = id;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+        var s = new SerializedObject(f);
+        s.FindProperty("m_Settings.Intensity").floatValue = 1.6f;
+        s.FindProperty("m_Settings.Radius").floatValue = 0.45f;
+        s.FindProperty("m_Settings.Falloff").floatValue = 60f;
+        s.FindProperty("m_Settings.Downsample").boolValue = true;
+        s.ApplyModifiedPropertiesWithoutUndo();
+        f.Create();
+        EditorUtility.SetDirty(f); EditorUtility.SetDirty(data); AssetDatabase.SaveAssets();
+        return "ok";
+    }
+
+    /// <summary>Daylight blue sky and haze, so the warm stone and timber sit against a cool distance.</summary>
+    public static string Atmosphere()
+    {
+        var sky = RenderSettings.skybox;
+        sky.SetColor("_ZenithColor", Hex("#6E9BD0")); sky.SetColor("_MidSkyColor", Hex("#A6C4E4")); sky.SetColor("_HorizonColor", Hex("#DCE7EE"));
+        EditorUtility.SetDirty(sky);
+        RenderSettings.fogColor = Hex("#BACCDF");
+        RenderSettings.fogStartDistance = 38; RenderSettings.fogEndDistance = 170;
+        RenderSettings.ambientSkyColor = Hex("#9FB4CC"); RenderSettings.ambientEquatorColor = Hex("#B3AA9E"); RenderSettings.ambientGroundColor = Hex("#7D7060");
+        EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
+        AssetDatabase.SaveAssets();
+        return "ok";
     }
 
     static Transform Put(Transform parent, string model, Vector3 pos, float yaw = 0, float scale = 1, bool shadows = true, string name = null)
@@ -205,10 +264,24 @@ public static class AssembleCourtyard
                 Put(p, "Stone_Lantern", Quaternion.Euler(0, a, 0) * new Vector3(s * 3.2f, 0, 12.6f), a, name: "Stone_Lantern_" + a + (s < 0 ? "L" : "R"));
                 if (a != 180) Put(p, "Nobori_Banner", Quaternion.Euler(0, a, 0) * new Vector3(s * 4.7f, 0, 13.9f), a, name: "Nobori_Banner_" + a + (s < 0 ? "L" : "R"));
             }
-        Put(p, "Weapon_Rack", Polar(14.5f, 62), 62);
+        Put(p, "Weapon_Rack", Polar(14.5f, 63), 63);
         Put(p, "Weapon_Rack", Polar(14.5f, 246), 246, name: "Weapon_Rack_2");
-        Put(p, "Training_Props", Polar(14.0f, 300), 300);
-        Put(p, "Training_Props", Polar(14.0f, 118), 118 + 180, name: "Training_Props_2");
+        Put(p, "Training_Props", Polar(14.0f, 332), 332);
+        Put(p, "Training_Props", Polar(14.0f, 203), 203 + 180, name: "Training_Props_2");
+
+        // Side paths end at timber gates; clutter gathers against the wall and leaves the fighting floor clear.
+        foreach (var a in new[] { 90, 180, 270 }) Put(b, "Side_Gate", Vector3.zero, a, name: "Side_Gate_" + a);
+        Put(p, "Flag_Strings", Vector3.zero);
+        Put(p, "Ground_Scatter", Vector3.zero, shadows: false);
+        Put(p, "Tea_Stall", Polar(13.6f, 301), 301);
+        Put(p, "Clutter_Firewood", Polar(14.6f, 156), 156);
+        Put(p, "Clutter_Sacks", Polar(14.6f, 120), 120);
+        Put(p, "Notice_Board", Polar(14.6f, 27), 27);
+        Put(p, "Rest_Bench", Polar(14.5f, 53), 53);
+        Put(p, "Rest_Bench", Polar(14.5f, 235), 235, name: "Rest_Bench_2");
+        int pots = 0;
+        foreach (var a in new[] { 80f, 100, 171, 189, 260, 280, 346, 14, 146 })
+            Put(p, pots++ % 2 == 0 ? "Potted_Plants_A" : "Potted_Plants_B", Polar(14.75f, a), a, name: "Potted_Plants_" + pots);
 
         var t2 = Group(env, "Trees");
         Put(t2, "Maple_A", new Vector3(9.1f, 0, 10.1f), 20, 1f, name: "Maple_NE");
@@ -220,7 +293,7 @@ public static class AssembleCourtyard
         {
             float a = 18 * i + 9 + (float)rnd.NextDouble() * 8 - 4; float near = Mathf.Min(Mathf.Abs(Mathf.DeltaAngle(a, 0)), Mathf.Min(Mathf.Abs(Mathf.DeltaAngle(a, 90)), Mathf.Min(Mathf.Abs(Mathf.DeltaAngle(a, 180)), Mathf.Abs(Mathf.DeltaAngle(a, 270)))));
             float r = (near < 22 ? 31 : 22.5f) + (float)rnd.NextDouble() * 6;
-            Put(t2, "Maple_Wild", Polar(r, a, -.15f), (float)rnd.NextDouble() * 360, 1.05f + (float)rnd.NextDouble() * .5f, name: "Maple_Wild_" + i);
+            Put(t2, i % 3 == 0 ? "Maple_Wild" : "Tree_Green", Polar(r, a, -.15f), (float)rnd.NextDouble() * 360, 1.05f + (float)rnd.NextDouble() * .5f, name: "Outer_Tree_" + i);
         }
 
         var d = Group(env, "Backdrop");

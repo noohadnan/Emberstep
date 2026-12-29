@@ -1,10 +1,10 @@
 fileFormatVersion: 2
-guid: 2cb016809b34042f996648374269fa65
+guid: 2fd81d57528a84e4fbafd5f1e555a532
 TextureImporter:
   internalIDToNameTable:
   - first:
-      213: 384219787649883374
-    second: T_Flagstone_0
+      213: 3328825638553200893
+    second: T_Brick_0
   externalObjects: {}
   serializedVersion: 13
   mipmaps:
@@ -102,13 +102,13 @@ TextureImporter:
     serializedVersion: 2
     sprites:
     - serializedVersion: 2
-      name: T_Flagstone_0
+      name: T_Brick_0
       rect:
         serializedVersion: 2
         x: 0
         y: 0
-        width: 2048
-        height: 2048
+        width: 1024
+        height: 1024
       alignment: 0
       pivot: {x: 0, y: 0}
       border: {x: 0, y: 0, z: 0, w: 0}
@@ -117,8 +117,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: -1
       bones: []
-      spriteID: eec1c867cd5055500800000000000000
-      internalID: 384219787649883374
+      spriteID: df82d29084d523e20800000000000000
+      internalID: 3328825638553200893
       vertices: []
       indices: 
       edges: []
@@ -137,7 +137,7 @@ TextureImporter:
     spriteCustomMetadata:
       entries: []
     nameFileIdTable:
-      T_Flagstone_0: 384219787649883374
+      T_Brick_0: 3328825638553200893
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 
