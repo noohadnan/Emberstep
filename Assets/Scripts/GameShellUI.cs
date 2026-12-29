@@ -241,8 +241,8 @@ namespace Emberstep
             _comboBarFill.color = Palette.SlashHeavyCore;
             _comboBarFill.raycastTarget = false;
 
-            // Top-center controls legend
-            var controlsBar = CreateRect("ControlsLegend", _hudPanel.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -78f), new Vector2(780f, 44f));
+            // Bottom-center controls legend (never overlaps top-left stats or top-right buttons)
+            var controlsBar = CreateRect("ControlsLegend", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(780f, 40f));
             var cbImg = controlsBar.AddComponent<Image>();
             cbImg.sprite = SpriteFactory.UiBox;
             cbImg.type = Image.Type.Sliced;

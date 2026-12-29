@@ -16,30 +16,36 @@ namespace Emberstep
     }
 
     /// <summary>
-    /// Death's Gambit / Dead Cells / Astral Ascent inspired 2D greatsword combat controller.
-    /// Features fluid standing idle, run, jump, Dead Cells tucked dodge roll, front side-to-side
-    /// light melee combo, and behind-the-back circular overhead heavy melee slam with trail & shake.
-    /// Uses Input System actions only (no direct device polling).
+    /// High-resolution 2D greatsword combat controller inspired by Death's Gambit, Astral Ascent, and Dead Cells.
+    /// Uses hand-painted HD sprites with fluid procedural motion (breathing idle, leaning stride, landing squash,
+    /// spinning tucked dodge roll with afterimages, front side-to-side light slashes, and behind-the-back
+    /// circular overhead heavy slam with glowing trail & screen shake).
     /// </summary>
     [RequireComponent(typeof(Rigidbody2D), typeof(CapsuleCollider2D))]
     public class PlayerController2D : MonoBehaviour
     {
         [Header("Movement & Roll")]
-        [SerializeField] float moveSpeed = 7.6f;
-        [SerializeField] float jumpVelocity = 12.8f;
-        [SerializeField] float rollSpeed = 12.6f;
-        [SerializeField] float rollDuration = 0.34f;
+        [SerializeField] float moveSpeed = 7.8f;
+        [SerializeField] float jumpVelocity = 13.0f;
+        [SerializeField] float rollSpeed = 12.8f;
+        [SerializeField] float rollDuration = 0.36f;
         [SerializeField] float rollCooldown = 0.16f;
         [SerializeField] float fallGravityMultiplier = 1.65f;
 
         [Header("Combat")]
         [SerializeField] int lightDamage = 28;
         [SerializeField] int heavyDamage = 95;
-        [SerializeField] float lightRange = 2.9f;
-        [SerializeField] float heavyRange = 3.6f;
+        [SerializeField] float lightRange = 3.2f;
+        [SerializeField] float heavyRange = 4.0f;
+
+        [Header("HD Sprite Poses")]
+        [SerializeField] Sprite idleSprite;
+        [SerializeField] Sprite swingSprite;
+        [SerializeField] Sprite rollSprite;
 
         [Header("References")]
         [SerializeField] Transform visualRoot;
+        [SerializeField] Transform bodyTransform;
         [SerializeField] SpriteRenderer bodyRenderer;
         [SerializeField] Transform swordPivot;
         [SerializeField] SpriteRenderer swordRenderer;
@@ -62,7 +68,7 @@ namespace Emberstep
         float _coyoteTimer;
         float _jumpBufferTimer;
         float _rollCooldownTimer;
-        float _animTimer;
+        float _squashTimer;
         int _lightComboSide = 1;
 
         bool _pendingLightAttack;
@@ -119,8 +125,6 @@ namespace Emberstep
         void OnMoveCancel(InputAction.CallbackContext ctx) => SetMoveInput(Vector2.zero);
         void OnJump(InputAction.CallbackContext ctx) => TriggerJump();
         void OnJumpCancel(InputAction.CallbackContext ctx) => _jumpHeld = false;
-
-        // Pointer/touch actions record press here; Update checks IsPointerOverGameObject (handling-input-target-ambiguity.md)
         void OnLightAttackAction(InputAction.CallbackContext ctx) => _pendingLightAttack = true;
         void OnHeavyAttackAction(InputAction.CallbackContext ctx) => _pendingHeavyAttack = true;
         void OnRollAction(InputAction.CallbackContext ctx) => _pendingRoll = true;
@@ -170,6 +174,7 @@ namespace Emberstep
         {
             if (_rollCooldownTimer > 0f) _rollCooldownTimer -= Time.deltaTime;
             if (_jumpBufferTimer > 0f) _jumpBufferTimer -= Time.deltaTime;
+            if (_squashTimer > 0f) _squashTimer -= Time.deltaTime;
 
             bool pointerOverUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
 
@@ -189,7 +194,7 @@ namespace Emberstep
                 TriggerRoll();
             }
 
-            UpdateSpritesAndSwordRest();
+            UpdateFluidMotion();
         }
 
         void FixedUpdate()
@@ -201,7 +206,7 @@ namespace Emberstep
             }
 
             Vector2 footPos = (Vector2)transform.position + Vector2.down * 0.08f;
-            var hit = Physics2D.OverlapBox(footPos, new Vector2(0.7f, 0.16f), 0f, ~0);
+            var hit = Physics2D.OverlapBox(footPos, new Vector2(0.8f, 0.16f), 0f, ~0);
             _wasGrounded = _isGrounded;
             _isGrounded = hit != null && hit.gameObject != gameObject && !hit.isTrigger;
 
@@ -209,7 +214,10 @@ namespace Emberstep
             {
                 _coyoteTimer = 0.12f;
                 if (!_wasGrounded && _rb.linearVelocity.y <= 0.1f)
+                {
+                    _squashTimer = 0.14f;
                     FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
+                }
             }
             else
             {
@@ -224,14 +232,14 @@ namespace Emberstep
 
             if (CurrentAction == HeroActionState.LightMelee || CurrentAction == HeroActionState.HeavyMelee)
             {
-                _rb.linearVelocity = new Vector2(Mathf.MoveTowards(_rb.linearVelocity.x, 0f, 35f * Time.fixedDeltaTime), _rb.linearVelocity.y);
+                _rb.linearVelocity = new Vector2(Mathf.MoveTowards(_rb.linearVelocity.x, 0f, 38f * Time.fixedDeltaTime), _rb.linearVelocity.y);
                 return;
             }
 
             if (Mathf.Abs(_moveInput.x) > 0.08f)
                 _facing = _moveInput.x > 0f ? 1 : -1;
 
-            float vx = Mathf.MoveTowards(_rb.linearVelocity.x, _moveInput.x * moveSpeed, (_isGrounded ? 60f : 34f) * Time.fixedDeltaTime);
+            float vx = Mathf.MoveTowards(_rb.linearVelocity.x, _moveInput.x * moveSpeed, (_isGrounded ? 62f : 36f) * Time.fixedDeltaTime);
             float vy = _rb.linearVelocity.y;
 
             if (_jumpBufferTimer > 0f && _coyoteTimer > 0f)
@@ -253,45 +261,60 @@ namespace Emberstep
             else CurrentAction = Mathf.Abs(vx) > 0.35f ? HeroActionState.Run : HeroActionState.Idle;
         }
 
-        void UpdateSpritesAndSwordRest()
+        void UpdateFluidMotion()
         {
             if (visualRoot != null)
                 visualRoot.localScale = new Vector3(_facing, 1f, 1f);
 
-            if (bodyRenderer == null) return;
+            if (bodyRenderer == null || bodyTransform == null) return;
+            if (CurrentAction == HeroActionState.Roll || CurrentAction == HeroActionState.LightMelee || CurrentAction == HeroActionState.HeavyMelee)
+                return;
+
+            bodyRenderer.sprite = idleSprite;
+            bodyTransform.localPosition = Vector3.zero;
 
             if (CurrentAction == HeroActionState.Idle)
             {
-                _animTimer += Time.deltaTime * 6.5f;
-                var idle = SpriteFactory.HeroIdle;
-                bodyRenderer.sprite = idle[Mathf.FloorToInt(_animTimer) % idle.Length];
-                SetSwordRestPose(Mathf.Sin(Time.time * 3.2f) * 3f);
+                // Fluid martial-arts breathing stance
+                float breath = Mathf.Sin(Time.time * 2.8f);
+                float sy = 1f + breath * 0.022f;
+                float sx = 1f - breath * 0.012f;
+                float sway = Mathf.Sin(Time.time * 1.4f) * 1.2f;
+                if (_squashTimer > 0f) { sx = 1.13f; sy = 0.87f; }
+
+                bodyTransform.localScale = Vector3.Lerp(bodyTransform.localScale, new Vector3(sx, sy, 1f), Time.deltaTime * 16f);
+                bodyTransform.localRotation = Quaternion.Lerp(bodyTransform.localRotation, Quaternion.Euler(0f, 0f, sway), Time.deltaTime * 12f);
+                SetSwordRestPose(128f + breath * 2.5f);
             }
             else if (CurrentAction == HeroActionState.Run)
             {
-                _animTimer += Time.deltaTime * 11f;
-                var run = SpriteFactory.HeroRun;
-                bodyRenderer.sprite = run[Mathf.FloorToInt(_animTimer) % run.Length];
-                SetSwordRestPose(-145f + Mathf.Sin(Time.time * 11f) * 7f, useAbsoluteAngle: true);
+                // Dynamic athletic dash with rhythmic stride bounce and forward lean
+                float stride = Mathf.Sin(Time.time * 14f);
+                float bounce = Mathf.Abs(stride) * 0.14f;
+                bodyTransform.localPosition = new Vector3(0f, bounce, 0f);
+                bodyTransform.localScale = Vector3.Lerp(bodyTransform.localScale, new Vector3(1.03f, 0.97f + Mathf.Abs(stride) * 0.04f, 1f), Time.deltaTime * 18f);
+                bodyTransform.localRotation = Quaternion.Lerp(bodyTransform.localRotation, Quaternion.Euler(0f, 0f, -9.5f + stride * 2.5f), Time.deltaTime * 16f);
+                SetSwordRestPose(154f + stride * 5f);
             }
             else if (CurrentAction == HeroActionState.Jump)
             {
-                bodyRenderer.sprite = _rb.linearVelocity.y >= 0f ? SpriteFactory.HeroJump : SpriteFactory.HeroFall;
-                SetSwordRestPose(-130f, useAbsoluteAngle: true);
+                bool rising = _rb.linearVelocity.y >= 0f;
+                bodyTransform.localScale = Vector3.Lerp(bodyTransform.localScale, rising ? new Vector3(0.93f, 1.09f, 1f) : new Vector3(1.05f, 0.95f, 1f), Time.deltaTime * 14f);
+                bodyTransform.localRotation = Quaternion.Lerp(bodyTransform.localRotation, Quaternion.Euler(0f, 0f, rising ? -6f : 5f), Time.deltaTime * 12f);
+                SetSwordRestPose(148f);
             }
         }
 
-        void SetSwordRestPose(float angleOffset, bool useAbsoluteAngle = false)
+        void SetSwordRestPose(float angleDeg)
         {
             if (swordPivot == null) return;
             if (swordRenderer != null)
             {
                 swordRenderer.enabled = true;
-                swordRenderer.sortingOrder = 5; // Rest behind hero silhouette
+                swordRenderer.sortingOrder = 5; // Behind hero silhouette when resting
             }
-            float targetAngle = useAbsoluteAngle ? angleOffset : (132f + angleOffset);
-            swordPivot.localPosition = new Vector3(-0.08f, 1.08f, 0f);
-            swordPivot.localRotation = Quaternion.Lerp(swordPivot.localRotation, Quaternion.Euler(0f, 0f, targetAngle), Time.deltaTime * 16f);
+            swordPivot.localPosition = new Vector3(-0.14f, 1.38f, 0f);
+            swordPivot.localRotation = Quaternion.Lerp(swordPivot.localRotation, Quaternion.Euler(0f, 0f, angleDeg), Time.deltaTime * 16f);
         }
 
         IEnumerator DoRoll()
@@ -301,25 +324,44 @@ namespace Emberstep
             AudioSynthManager.Instance?.PlayDodgeRoll();
             FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
 
-            var frames = SpriteFactory.HeroRoll;
+            if (bodyRenderer != null && rollSprite != null) bodyRenderer.sprite = rollSprite;
             float elapsed = 0f;
-            float afterimageStep = 0f;
+            float afterimageTimer = 0f;
+
             while (elapsed < rollDuration)
             {
                 elapsed += Time.deltaTime;
-                afterimageStep += Time.deltaTime;
-                int idx = Mathf.Clamp(Mathf.FloorToInt((elapsed / rollDuration) * frames.Length), 0, frames.Length - 1);
-                if (bodyRenderer != null) bodyRenderer.sprite = frames[idx];
+                afterimageTimer += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / rollDuration);
 
-                if (afterimageStep >= 0.065f)
+                // Smooth forward somersault tuck spin
+                if (bodyTransform != null)
                 {
-                    afterimageStep = 0f;
-                    FeelAndVfxManager.Instance?.SpawnRollAfterimage(transform.position, bodyRenderer.sprite, _facing);
+                    float arcY = Mathf.Sin(t * Mathf.PI) * 0.42f;
+                    bodyTransform.localPosition = new Vector3(0f, 0.72f + arcY, 0f);
+                    bodyTransform.localRotation = Quaternion.Euler(0f, 0f, -360f * t);
+                    bodyTransform.localScale = new Vector3(0.95f, 0.95f, 1f);
+                }
+
+                if (afterimageTimer >= 0.06f && bodyRenderer != null)
+                {
+                    afterimageTimer = 0f;
+                    FeelAndVfxManager.Instance?.SpawnRollAfterimage(
+                        bodyTransform.position, bodyRenderer.sprite, _facing, bodyTransform.localRotation, bodyTransform.lossyScale);
                 }
                 yield return null;
             }
 
+            if (bodyTransform != null)
+            {
+                bodyTransform.localPosition = Vector3.zero;
+                bodyTransform.localRotation = Quaternion.identity;
+                bodyTransform.localScale = Vector3.one;
+            }
+            if (bodyRenderer != null) bodyRenderer.sprite = idleSprite;
             if (swordRenderer != null) swordRenderer.enabled = true;
+
+            _squashTimer = 0.10f;
             _rollCooldownTimer = rollCooldown;
             CurrentAction = _isGrounded ? HeroActionState.Idle : HeroActionState.Jump;
         }
@@ -328,32 +370,38 @@ namespace Emberstep
         {
             CurrentAction = HeroActionState.LightMelee;
             _lightComboSide = -_lightComboSide;
+            if (bodyRenderer != null && swingSprite != null) bodyRenderer.sprite = swingSprite;
             if (swordRenderer != null) { swordRenderer.enabled = true; swordRenderer.sortingOrder = 7; }
 
-            // Brief crisp anticipation
-            if (bodyRenderer != null) bodyRenderer.sprite = SpriteFactory.HeroAttackWindup;
-            float startAngle = _lightComboSide > 0 ? 78f : -62f;
-            float endAngle = _lightComboSide > 0 ? -52f : 72f;
-            swordPivot.localPosition = new Vector3(0.22f, 1.05f, 0f);
+            // Crisp anticipation
+            float startAngle = _lightComboSide > 0 ? 78f : -58f;
+            float endAngle = _lightComboSide > 0 ? -48f : 72f;
+            swordPivot.localPosition = new Vector3(0.45f, 1.32f, 0f);
             swordPivot.localRotation = Quaternion.Euler(0f, 0f, startAngle);
+            if (bodyTransform != null) bodyTransform.localRotation = Quaternion.Euler(0f, 0f, 6f);
             yield return new WaitForSeconds(0.055f);
 
             // Front side-to-side slash
             AudioSynthManager.Instance?.PlayLightSwing();
-            if (bodyRenderer != null) bodyRenderer.sprite = SpriteFactory.HeroAttackSwing;
-            if (swordTrail != null) { swordTrail.startColor = Palette.SlashLight; swordTrail.endColor = Palette.WithAlpha(Palette.SlashLight, 0f); swordTrail.Clear(); swordTrail.emitting = true; }
+            if (bodyTransform != null) bodyTransform.localRotation = Quaternion.Euler(0f, 0f, -8f);
+            if (swordTrail != null)
+            {
+                swordTrail.startColor = Palette.SlashLight;
+                swordTrail.endColor = Palette.WithAlpha(Palette.SlashLight, 0f);
+                swordTrail.Clear();
+                swordTrail.emitting = true;
+            }
             if (slashArcRenderer != null)
             {
                 slashArcRenderer.sprite = SpriteFactory.LightSlashArc;
                 slashArcRenderer.flipY = _lightComboSide < 0;
                 slashArcRenderer.color = Palette.SpriteNeutral;
-                slashArcRenderer.transform.localPosition = new Vector3(1.15f, 1.05f, 0f);
+                slashArcRenderer.transform.localPosition = new Vector3(1.45f, 1.32f, 0f);
                 slashArcRenderer.enabled = true;
             }
 
             bool hitApplied = false;
-            float swingTime = 0.14f;
-            for (float t = 0f; t < 1f; t += Time.deltaTime / swingTime)
+            for (float t = 0f; t < 1f; t += Time.deltaTime / 0.14f)
             {
                 float e = Ease.OutCubic(t);
                 swordPivot.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(startAngle, endAngle, e));
@@ -368,31 +416,29 @@ namespace Emberstep
             if (swordTrail != null) swordTrail.emitting = false;
             if (slashArcRenderer != null) slashArcRenderer.enabled = false;
             yield return new WaitForSeconds(0.06f);
+            if (bodyTransform != null) bodyTransform.localRotation = Quaternion.identity;
             CurrentAction = _isGrounded ? HeroActionState.Idle : HeroActionState.Jump;
         }
 
         IEnumerator DoHeavyMelee()
         {
             CurrentAction = HeroActionState.HeavyMelee;
+            if (bodyRenderer != null && swingSprite != null) bodyRenderer.sprite = swingSprite;
             if (swordRenderer != null) { swordRenderer.enabled = true; swordRenderer.sortingOrder = 7; }
 
-            // Phase 1: Wind-up — bring the massive greatsword low behind the hero's back
-            if (bodyRenderer != null) bodyRenderer.sprite = SpriteFactory.HeroAttackWindup;
+            // Phase 1: Dramatic wind-up pulling the Dragonslayer behind the hero's back
             AudioSynthManager.Instance?.PlayHeavyWindup();
-            swordPivot.localPosition = new Vector3(-0.15f, 1.08f, 0f);
-
-            float windupStart = 132f;
-            float windupEnd = 225f; // Low behind the back!
-            for (float t = 0f; t < 1f; t += Time.deltaTime / 0.24f)
+            swordPivot.localPosition = new Vector3(-0.18f, 1.38f, 0f);
+            for (float t = 0f; t < 1f; t += Time.deltaTime / 0.25f)
             {
-                swordPivot.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(windupStart, windupEnd, Ease.OutCubic(t)));
+                float e = Ease.OutCubic(t);
+                swordPivot.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(128f, 228f, e));
+                if (bodyTransform != null) bodyTransform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(0f, 12f, e));
                 yield return null;
             }
 
-            // Phase 2: Full circular overhead arc (225° -> 90° overhead -> -22° ground slam in front!)
-            if (bodyRenderer != null) bodyRenderer.sprite = SpriteFactory.HeroAttackSwing;
+            // Phase 2: Massive circular overhead arc (228° -> overhead -> -16° ground slam)
             AudioSynthManager.Instance?.PlayHeavySwingWhoosh();
-
             if (swordTrail != null)
             {
                 swordTrail.startColor = Palette.SlashHeavyCore;
@@ -405,20 +451,19 @@ namespace Emberstep
                 slashArcRenderer.sprite = SpriteFactory.HeavySlashArc;
                 slashArcRenderer.flipY = false;
                 slashArcRenderer.color = Palette.SpriteNeutral;
-                slashArcRenderer.transform.localPosition = new Vector3(0.45f, 1.25f, 0f);
+                slashArcRenderer.transform.localPosition = new Vector3(0.55f, 1.55f, 0f);
                 slashArcRenderer.enabled = true;
             }
 
             bool hitApplied = false;
-            float arcDuration = 0.20f;
-            for (float t = 0f; t < 1f; t += Time.deltaTime / arcDuration)
+            for (float t = 0f; t < 1f; t += Time.deltaTime / 0.20f)
             {
-                float e = t * t; // Accelerating heavy gravity slam!
-                float angle = Mathf.Lerp(225f, -18f, e);
-                swordPivot.localPosition = new Vector3(Mathf.Lerp(-0.15f, 0.35f, e), 1.12f, 0f);
-                swordPivot.localRotation = Quaternion.Euler(0f, 0f, angle);
+                float e = t * t;
+                swordPivot.localPosition = new Vector3(Mathf.Lerp(-0.18f, 0.55f, e), 1.42f, 0f);
+                swordPivot.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(228f, -16f, e));
+                if (bodyTransform != null) bodyTransform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(12f, -12f, e));
 
-                if (!hitApplied && t >= 0.65f)
+                if (!hitApplied && t >= 0.62f)
                 {
                     hitApplied = true;
                     ApplyMeleeHit(heavyRange, heavyDamage, isHeavy: true);
@@ -427,30 +472,27 @@ namespace Emberstep
             }
 
             // Phase 3: Ground impact! Deep impact sound + subtle screen shake + dust/spark burst
-            Vector3 impactPos = transform.position + new Vector3(_facing * 2.55f, 0.08f, 0f);
+            Vector3 impactPos = transform.position + new Vector3(_facing * 3.1f, 0.08f, 0f);
             AudioSynthManager.Instance?.PlayHeavyGroundImpact();
             GameLoop.Instance?.NotifyHeavyGroundSlam(impactPos);
 
-            yield return new WaitForSeconds(0.06f);
+            yield return new WaitForSeconds(0.07f);
             if (swordTrail != null) swordTrail.emitting = false;
             if (slashArcRenderer != null) slashArcRenderer.enabled = false;
-
-            // Recovery hold so the slam weight settles
             yield return new WaitForSeconds(0.18f);
+
+            if (bodyTransform != null) bodyTransform.localRotation = Quaternion.identity;
             CurrentAction = _isGrounded ? HeroActionState.Idle : HeroActionState.Jump;
         }
 
         void ApplyMeleeHit(float range, int damage, bool isHeavy)
         {
-            Vector2 center = (Vector2)transform.position + new Vector2(_facing * (range * 0.55f), 1.0f);
-            var hits = Physics2D.OverlapBoxAll(center, new Vector2(range, 2.2f), 0f);
+            Vector2 center = (Vector2)transform.position + new Vector2(_facing * (range * 0.55f), 1.25f);
+            var hits = Physics2D.OverlapBoxAll(center, new Vector2(range, 2.5f), 0f);
             foreach (var h in hits)
             {
                 var dummy = h.GetComponent<TrainingDummy>();
-                if (dummy != null)
-                {
-                    dummy.TakeHit(damage, isHeavy, _facing);
-                }
+                if (dummy != null) dummy.TakeHit(damage, isHeavy, _facing);
             }
         }
     }

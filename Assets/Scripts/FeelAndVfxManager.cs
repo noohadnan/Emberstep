@@ -106,16 +106,17 @@ namespace Emberstep
             _movePuff.Emit(4);
         }
 
-        public void SpawnRollAfterimage(Vector3 pos, Sprite sprite, int facing)
+        public void SpawnRollAfterimage(Vector3 pos, Sprite sprite, int facing, Quaternion rot, Vector3 scale)
         {
             if (sprite == null) return;
             var go = new GameObject("RollAfterimage");
             go.transform.position = pos;
-            go.transform.localScale = new Vector3(facing, 1f, 1f);
+            go.transform.rotation = rot;
+            go.transform.localScale = new Vector3(Mathf.Abs(scale.x) * facing, Mathf.Abs(scale.y), 1f);
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = sprite;
             sr.sortingOrder = 4;
-            sr.color = Palette.WithAlpha(Palette.HeroScarf, 0.45f);
+            sr.color = Palette.WithAlpha(Palette.HeroScarf, 0.42f);
             StartCoroutine(FadeAfterimage(go, sr));
         }
 
@@ -227,16 +228,16 @@ namespace Emberstep
             vel.y = new ParticleSystem.MinMaxCurve(-0.55f);
             vel.z = new ParticleSystem.MinMaxCurve(0f);
 
-            ConfigureRenderer(go, 14);
+            ConfigureRenderer(go, 14, SpriteFactory.LeafPetal.texture);
             ps.Play();
             return ps;
         }
 
-        static void ConfigureRenderer(GameObject go, int sortingOrder)
+        static void ConfigureRenderer(GameObject go, int sortingOrder, Texture2D tex = null)
         {
             var r = go.GetComponent<ParticleSystemRenderer>();
             var mat = new Material(Shader.Find("Sprites/Default"));
-            mat.mainTexture = SpriteFactory.PixelDot.texture;
+            mat.mainTexture = tex != null ? tex : SpriteFactory.PixelDot.texture;
             r.sharedMaterial = mat;
             r.sortingOrder = sortingOrder;
         }
