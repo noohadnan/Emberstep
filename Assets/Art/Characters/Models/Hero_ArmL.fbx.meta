@@ -12,8 +12,18 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Hero_Haori
+    second: {fileID: 2100000, guid: 93aad1e7194a34ae99ed32fb96454a84, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Hero_Leather
     second: {fileID: 2100000, guid: 9d8bf2e17f1244db29bafb3182b3c4c5, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Hero_Lining
+    second: {fileID: 2100000, guid: d0d1de3dbd57f482e967b6ac485cd709, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

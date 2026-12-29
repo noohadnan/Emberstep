@@ -301,5 +301,60 @@ def cloud(name, seed, n=1536, m=768):
 def T_CloudA(): cloud("T_CloudA", 301)
 def T_CloudB(): cloud("T_CloudB", 322)
 
+# ---------- the hero (hand-painted, not tiled) ----------
+def T_HeroHaori(w=2048, h=1024):
+    """u runs round the coat, v from hem to shoulder: teal silk burning down to ember, maple leaves gathering at the hem."""
+    rng = np.random.default_rng(401); u, v = grid(w, h); X, Y = u * 1.9, v * 1.05; s = stroke(u, v, 9, 6, 402, 4, .7); drag = fbm(u, v, 34, 3, 3, 403) - .5; e = v + drag * .16 + (fbm(u, v, 6, 3, 2, 404) - .5) * .10
+    col = mix(hexc("#1D4650"), hexc("#2F6A70"), s); col = mix(col, hexc("#15343F"), ss(.75, 1., v) * .5)
+    for a, b, c in ((.50, .36, "#34283C"), (.36, .24, "#7E2531"), (.22, .12, "#B8402E"), (.12, .04, "#DE7A38")): col = mix(col, hexc(c) * (.90 + .2 * s[..., None]), ss(a, b, e))
+    for i in range(90):
+        y = 1.0 * rng.random() ** 1.9 + .03; x = rng.random() * 1.9; r = (.030 + .034 * rng.random()) * (1.25 - .5 * y); q = rng.random() * 6.28; hi = y > .52
+        dx = (X - x + .95) % 1.9 - .95; dy = Y - y; k = (np.abs(dx) < r * 1.6) & (np.abs(dy) < r * 1.6)
+        if not k.any(): continue
+        a, b = (dx[k] * math.cos(q) + dy[k] * math.sin(q)) / r, (-dx[k] * math.sin(q) + dy[k] * math.cos(q)) / r; m = ss(0, .05, leaf_mask(a, b)); vein = ss(.05, .02, np.abs(a)) * .35
+        c = hexc(("#3D7F82", "#3D7F82", "#C9793E")[rng.integers(3)] if hi else ("#F2C877", "#F0DDB0", "#E0803C", "#F2C877")[rng.integers(4)]); col[k] = col[k] * (1 - m[:, None]) + (c * (1 - vein[:, None])) * m[:, None]
+    g = ss(.034, .030, v); col = mix(col, hexc("#D8A851") * (.88 + .2 * s[..., None]), g); col = mix(col, hexc("#5A1D28"), ss(.004, .001, np.abs(v - .036)) * .9)
+    save("T_HeroHaori", col * (.95 + .10 * fbm(u, v, 60, 6, 2, 405)[..., None]))
+
+def T_HeroFace(n=1024):
+    """Projected straight on: x -0.13..0.13 m, y -0.18..0.16 m around the head pivot."""
+    u, v = grid(n); x, y = (u - .5) * .26, v * .34 - .18; ax = np.abs(x); s = stroke(u, v, 6, 6, 411, 3, .9); aa = .0006
+    SKIN, WARMS, LINE = hexc("#F1C09E"), hexc("#D98F78"), hexc("#2A1820")
+    col = mix(SKIN * .97, SKIN * 1.03, s)
+    g = lambda cx, cy, rx, ry: np.exp(-((ax - cx) / rx) ** 2 - ((y - cy) / ry) ** 2)
+    col = mix(col, WARMS, g(.058, -.050, .026, .016) * .42 + g(0, -.045, .016, .014) * .30)          # wind-burnt cheeks and nose
+    jaw = ss(.0, .02, ax - (.060 + (y + .10) * .55)) * ss(-.03, -.06, y); col = mix(col, hexc("#C98B78"), jaw * .55); col = mix(col, hexc("#C98B78"), ss(-.140, -.162, y) * .5 + ss(.075, .115, y) * .55)
+    col = mix(col, hexc("#C98474"), g(.036, .004, .024, .010) * .55)                                                 # socket plane
+    side = ss(aa, -aa, np.abs(x - (.0075 + (-.012 - y) * .10)) - .0035) * ss(-.006, -.02, y) * ss(-.062, -.052, y); col = mix(col, hexc("#D39B82"), side * .6)
+    col = mix(col, hexc("#A85F55"), ss(.0022, .0010, np.abs(y + .0635 + ax * -.25)) * ss(.0115, .008, ax))      # under the nose
+    # eyes
+    sx = x * np.sign(x); ex = (sx - .0450) / .0290; lift = .0035 * ex; up = -.014 + lift + .0178 * np.clip(1 - np.abs(ex) ** 2.3, 0, 1) ** .8 * (1 - .10 * ex); lo = -.014 + lift - .0128 * np.clip(1 - np.abs(ex) ** 2.6, 0, 1)
+    inside = ss(-aa, aa, up - y) * ss(-aa, aa, y - lo) * (np.abs(ex) < 1)
+    eye = mix(hexc("#FBF3EA"), hexc("#BFA9A8"), ss(.0085, .001, up - y)); cx = np.where(x < 0, -.0435, .0435); d = np.hypot((x - cx) / .92, y + .0130) / 1.14
+    iris = mix(hexc("#7A2A18"), hexc("#F29A38"), ss(.002, -.012, y + .0135)); ang = np.arctan2(y + .0135, x - cx); iris = mix(iris, hexc("#FFD078"), ss(.35, .9, np.sin(ang * 13)) * ss(.0118, .008, d) * ss(.004, .007, d) * .5 * (y < -.012))
+    eye = mix(eye, iris, ss(.0125, .0119, d)); eye = mix(eye, hexc("#3A1216"), ss(.0014, .0007, np.abs(d - .0121))); eye = mix(eye, hexc("#1E0E14"), ss(.0050, .0044, d))
+    eye = mix(eye, hexc("#2A1018"), ss(.0065, .0035, up - y) * ss(.0125, .012, d) * .75); eye = mix(eye, hexc("#FFFFFF"), ss(.0031, .0026, np.hypot(x - cx + .0042, y + .0082))); eye = mix(eye, hexc("#FFE2B8"), ss(.0018, .0014, np.hypot(x - cx - .0040, y + .0195)))
+    col = mix(col, eye, inside)
+    t = np.clip((ex + 1) / 2, 0, 1); th = (.0016 + .0036 * t ** .8) * ss(1.02, .82, ex); lash = ss(-aa, aa, th - np.abs(y - up - th * .55)) * (ex > -1.03) * (ex < 1.02); wk = np.clip((ex - .62) / .68, 0, 1); wing = ss(-aa, aa, .0030 * np.sin(np.pi * wk ** .45) * (1 - wk) ** .5 - np.abs(y - (-.0010 - .0085 * wk + .0085 * wk ** 3))) * (ex > .62) * (ex < 1.3)
+    col = mix(col, LINE, np.maximum(lash, wing)); col = mix(col, hexc("#6B3A3A"), ss(-aa, aa, .0009 - np.abs(y - lo)) * ss(-.7, -.1, ex) * (ex < 1.0)); col = mix(col, hexc("#B06E60"), ss(-aa, aa, .0008 - np.abs(y - up - .0085)) * ss(-.75, -.3, ex) * ss(1., .7, ex))
+    k = np.clip((sx - .017) / .062, 0, 1); by = .0125 + .0235 * k - .010 * k ** 3; bw = .0058 * (1 - k ** 2.2) ** .8 * ss(0, .10, k) + .0004; col = mix(col, hexc("#2B1D24"), ss(-aa, aa, bw - np.abs(y - by)) * (sx > .017) * (sx < .079))
+    # mouth, set and calm
+    my = -.1005 - .0035 * (ax / .024) ** 2 + .0012 * np.cos(x * 260); col = mix(col, hexc("#C27A6C"), g(0, -.1075, .015, .0040) * .55); col = mix(col, hexc("#6E2F33"), ss(-aa, aa, .0013 * ss(.026, .012, ax) + .0002 - np.abs(y - my)) * (ax < .026)); col = mix(col, hexc("#C98B78"), ss(.0025, .001, np.abs(y + .1185)) * ss(.013, .006, ax) * .7)
+    p = (x + .067) * .92 + (y + .045) * .38; q = (y + .045) * .92 - (x + .067) * .38; col = mix(col, hexc("#B5655A"), ss(-aa, aa, .0016 * np.clip(1 - (q / .021) ** 2, 0, 1) - np.abs(p)) * (np.abs(q) < .021))      # old scar on one cheek
+    save("T_HeroFace", col)
+
+def T_HeroHair(w=512, h=1024):
+    """v runs root to tip: ink black, a broken sheen, then ember tips."""
+    u, v = grid(w, h); st = fbm(u, v, 14, 2, 3, 421); zig = (np.abs((u * 5 + .3 * np.sin(v * 9)) % 1 - .5) - .25) * .34; e = v + zig + (st - .5) * .16
+    col = mix(hexc("#1B1722"), hexc("#322A3A"), ss(.40, .66, st)); col = mix(col, hexc("#6B6480"), ss(.030, .018, np.abs(v + zig * .7 - .30)) * .75)
+    for a, b, c in ((.60, .68, "#5E1B28"), (.70, .77, "#B0322B"), (.84, .93, "#EE8A3E")): col = mix(col, hexc(c) * (.88 + .24 * st[..., None]), ss(a, b, e))
+    save("T_HeroHair", col)
+
+def T_HeroBlade(w=512, h=2048):
+    """u spine to edge, v guard to tip: dark folded steel, a flame-shaped temper line, ember-tinted edge."""
+    u, v = grid(w, h); s = stroke(u, v, 4, 12, 431, 4, .8); wave = .030 * np.sin(v * 58) + .022 * np.sin(v * 131 + 1) + .05 * (fbm(u * 0 + .5, v, 2, 14, 3, 432) - .5); e = u - .70 + wave
+    col = mix(hexc("#2C3142"), hexc("#454D61"), s); col = mix(col, hexc("#7E2A30"), ss(-.10, -.02, e) * .85); col = mix(col, hexc("#E8773F"), ss(-.022, -.008, e)); col = mix(col, hexc("#F6D9B4"), ss(.010, .030, e)); col = mix(col, hexc("#EEF1F4"), ss(.12, .22, e))
+    col = mix(col, hexc("#6D7488"), ss(.018, .008, np.abs(u - .035)) * .8); save("T_HeroBlade", col)
+
 for k, f in list(globals().items()):
     if k.startswith("T_") and callable(f) and (not ONLY or k in ONLY): f()

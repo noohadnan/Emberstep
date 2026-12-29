@@ -135,11 +135,12 @@ public static class AssembleCourtyard
         Mat("Env_StrawCard", "T_StrawTuft", "#FFF0D0", 0.3f, true, 0.03f, 0.3f);
         // Characters share the brushwork but skip weathering, and get a rim so they stay readable against the set.
         foreach (var h in new[] {
-            Mat("Hero_Tunic", "T_Fabric", "#3A3542", twoSided: true), Mat("Hero_Scarf", "T_Fabric", "#C4303A", twoSided: true),
-            Mat("Hero_Hair", "T_Fabric", "#2B2430"), Mat("Hero_Skin", "T_Fabric", "#F2BE9C", shadow: "#A8808A"),
-            Mat("Hero_Pants", "T_Fabric", "#D9D0C4"), Mat("Hero_Leather", "T_Fabric", "#74472F"), Mat("Hero_Wrap", "T_Fabric", "#E2D5BC"),
-            Mat("Hero_Steel", "T_Fabric", "#5C6474", twoSided: true), Mat("Hero_Edge", "T_Fabric", "#CDD4DC"), Mat("Hero_Bronze", "T_Fabric", "#C4954A"), Mat("Hero_Eye", "T_Fabric", "#2A1C1C") })
-        { h.SetFloat("_RimStrength", 0.3f); EditorUtility.SetDirty(h); }
+            Mat("Hero_Haori", "T_HeroHaori", "#FFFFFF", .15f, wind: .05f), Mat("Hero_Lining", "T_Fabric", "#A8323A", wind: .05f), Mat("Hero_Face", "T_HeroFace", "#FFFFFF", 0, shadow: "#B08C90"), Mat("Hero_Blade", "T_HeroBlade", "#FFFFFF", .1f),
+            Mat("Hero_Tunic", "T_Fabric", "#34303E", wind: .05f, twoSided: true), Mat("Hero_Scarf", "T_Fabric", "#C4303A", twoSided: true),
+            Mat("Hero_Hair", "T_HeroHair", "#FFFFFF", .1f), Mat("Hero_Skin", "T_Fabric", "#F2BE9C", shadow: "#A8808A"),
+            Mat("Hero_Pants", "T_Fabric", "#4A4458"), Mat("Hero_Leather", "T_Fabric", "#74472F"), Mat("Hero_Wrap", "T_Fabric", "#E2D5BC"),
+            Mat("Hero_Steel", "T_Fabric", "#5C6474", twoSided: true), Mat("Hero_Bronze", "T_Fabric", "#D0A050", wind: .05f) })
+        { h.SetFloat("_RimStrength", h.name == "Hero_Hair" ? 0.06f : h.name == "Hero_Face" ? 0.12f : 0.3f); EditorUtility.SetDirty(h); }
         Mat("Hero_Rune", null, "#FF9A5C", 0, emission: "#FF784F", emissionPower: 1.3f);
         Mat("Env_CloudA", "T_CloudA", "#FFFFFF");
         Mat("Env_CloudB", "T_CloudB", "#FFFFFF");

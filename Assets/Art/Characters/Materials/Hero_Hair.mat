@@ -24,7 +24,7 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _BaseMap:
-        m_Texture: {fileID: 2800000, guid: 87fada89fb1f945ea8dbbe78264c452d, type: 3}
+        m_Texture: {fileID: 2800000, guid: 194d00f5a31d049138bad030cb17689d, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _BreakupMap:
@@ -38,7 +38,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _AlphaClip: 0
-    - _BandPaint: 0.35
+    - _BandPaint: 0.1
     - _BandSoftness: 0.55
     - _BreakupScale: 0.33
     - _Cull: 2
@@ -51,14 +51,14 @@ Material:
     - _LayerScale: 1
     - _LayerVertex: 0
     - _RimPower: 3.5
-    - _RimStrength: 0.3
+    - _RimStrength: 0.06
     - _TopMoss: 0
     - _Translucency: 0
     - _VertexTint: 1
     - _Weathered: 0
     - _WindStrength: 0
     m_Colors:
-    - _BaseColor: {r: 0.16862746, g: 0.14117648, b: 0.1882353, a: 1}
+    - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _MossColor: {r: 0.43999997, g: 0.4699999, b: 0.26999995, a: 1}
     - _RimColor: {r: 1, g: 0.9, b: 0.82, a: 1}

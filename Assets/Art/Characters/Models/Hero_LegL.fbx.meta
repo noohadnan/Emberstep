@@ -37,6 +37,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Hero_Tunic
+    second: {fileID: 2100000, guid: d5e4026bcb3bb4a9a9e1f6c73988f668, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Hero_Wrap
     second: {fileID: 2100000, guid: b600a85415c334417963f1bc29f31122, type: 2}
   materials:

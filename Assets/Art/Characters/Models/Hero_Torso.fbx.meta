@@ -12,8 +12,28 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Hero_Haori
+    second: {fileID: 2100000, guid: 93aad1e7194a34ae99ed32fb96454a84, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Hero_Leather
     second: {fileID: 2100000, guid: 9d8bf2e17f1244db29bafb3182b3c4c5, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Hero_Lining
+    second: {fileID: 2100000, guid: d0d1de3dbd57f482e967b6ac485cd709, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Hero_Pants
+    second: {fileID: 2100000, guid: 5e034c536d1c84e51add62908783be94, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Hero_Rune
+    second: {fileID: 2100000, guid: 0624f2d36dfd144b78e913a17e1297f9, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -29,6 +49,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Hero_Tunic
     second: {fileID: 2100000, guid: d5e4026bcb3bb4a9a9e1f6c73988f668, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Hero_Wrap
+    second: {fileID: 2100000, guid: b600a85415c334417963f1bc29f31122, type: 2}
   materials:
     materialImportMode: 1
     materialName: 0

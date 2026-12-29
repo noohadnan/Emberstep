@@ -7,6 +7,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Hero_Blade
+    second: {fileID: 2100000, guid: 6bf2dff35bfaa429c9acb9d2c661a097, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Hero_Bronze
     second: {fileID: 2100000, guid: 4af9337302dd04b62972294df7e059d2, type: 2}
   - first:
