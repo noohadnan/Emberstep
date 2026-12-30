@@ -11,6 +11,7 @@ Third-person sword-fighting sandbox in a generated castle town. Unity 6000.7.1f1
 - Do what was asked. Don't refactor, upgrade packages or change the Unity version along the way.
 - Look at `git status` before you start. Uncommitted changes belong to someone, so never discard them.
 - Commit or push only when asked.
+- The project is source-available, not open source. Don't copy its code or art into other projects, change `LICENSE`, or add third-party material without its source and license.
 - Never edit `Assets/GameDev.unity` as text. Use the Editor or the scripts below.
 - Never run `AssembleCourtyard.All`, `ExpandTown` or `Place` on the current scene: they put an older map over the town and save it. `AssembleTown.Place` is the current one.
 - Commit `.meta` files with their assets. Don't commit `Builds/`, `Library/` or `__pycache__/`.

@@ -1,0 +1,83 @@
+Emberstep Source-Available License
+Version 1.0
+
+Copyright (c) 2026 Nooh Adnan. All rights reserved.
+
+Emberstep is public so that people can read it, play it, review it and help
+build it. It is not open source, and it is not free to reuse.
+
+1. Definitions
+
+"Work" means everything in this repository, including code, scenes, models,
+textures, animation, sound, text, characters, world and level design, and the
+Emberstep and Crimson Courtyard names, except the third-party material
+described in section 6. "Owner" means Nooh Adnan. "You" means anyone using the
+Work.
+
+2. What you may do
+
+Free of charge, and only for non-commercial purposes, you may:
+
+  a. read and download the Work;
+  b. build and run it, unmodified or with your own changes, to play, study or
+     review it privately;
+  c. change it in order to prepare a contribution to this project; and
+  d. keep a public fork on GitHub in order to prepare or share a contribution
+     to this project, with this license and copyright notice left in place.
+
+3. What you may not do without the Owner's written permission
+
+  a. use the Work, or any part of it, in another game, product or project;
+  b. sell it, charge for it, or earn money from it in any other way;
+  c. publish or distribute it, a build of it, or a changed version of it,
+     except as section 2(d) allows;
+  d. present the Work, or something based on it, as your own; or
+  e. remove or change this license or its copyright notices.
+
+4. Contributions
+
+"Contribution" means anything you intentionally submit for inclusion in the
+Work, for example in a pull request.
+
+You keep the copyright in your Contribution. By submitting it, you give the
+Owner a perpetual, worldwide, irrevocable, non-exclusive, royalty-free and
+transferable license, with the right to sublicense, to use, copy, change,
+publish, distribute, sell and relicense it, as part of the Work or separately,
+including commercially and under other terms, without payment to you. To the
+extent the law allows, you agree not to assert moral rights in ways that would
+prevent this.
+
+You confirm that you made the Contribution or have the right to submit it on
+these terms, and that you have identified anything in it that came from someone
+else.
+
+5. Rights reserved
+
+The Owner keeps every right not expressly given here, and may release the Work
+under other terms, including commercially. This license does not limit rights
+that the law gives you and that cannot be waived, such as fair use or fair
+dealing, or the rights you give other GitHub users, and they give you, under
+GitHub's Terms of Service.
+
+6. Third-party material
+
+Some material here belongs to others and stays under its own terms. This
+includes the Liberation Sans font (SIL Open Font License), the base body and
+head from Blender's Human Base Meshes bundle (CC0), and Unity's packages, text
+resources and template files. This license neither limits nor extends your
+rights in that material.
+
+7. Ending
+
+Your permission ends automatically if you break these terms. It returns if you
+stop and put things right within 30 days of learning about it, the first time
+this happens. Sections 3 to 8 continue after your permission ends.
+
+8. No warranty
+
+THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+TO THE EXTENT THE LAW ALLOWS, THE OWNER IS NOT LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY ARISING FROM THE WORK OR ITS USE.
+
+To ask for permission, open an issue at
+https://github.com/noohadnan/Emberstep/issues

@@ -66,7 +66,7 @@ You don't need Blender, Python or any AI model to play or to change the game's c
 
 The project uses Unity Gaming Services. When the game runs online it signs the player in anonymously, can save progress and leaderboard scores, and sends gameplay telemetry such as weapon choices, duels and wards visited. It still plays offline. What telemetry may record is declared in `Assets/Resources/Telemetry/telemetry_registry.ugtr`.
 
-If you publish your own version, link it to your own Unity Cloud project first.
+If you work in a fork, link it to your own Unity Cloud project if you want to test these services.
 
 ## Contributing
 
@@ -80,4 +80,6 @@ Bug reports, reviews and additions are welcome. Start with [CONTRIBUTING.md](CON
 
 ## License
 
-No license has been chosen for Emberstep's own code and art yet. Until a `LICENSE` file is added, please ask the owner before reusing them outside this project.
+Emberstep is **source-available, not open source**. You can read it, play it, review it and contribute to it, but you can't reuse its code, art or design elsewhere, publish your own version or make money from it without permission. The full terms are in [LICENSE](LICENSE).
+
+Third-party material listed in the credits keeps its own license.

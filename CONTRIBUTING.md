@@ -56,4 +56,6 @@ Anyone can review. Check out the branch and play it if you can, say what you tri
 
 Only add work you made or are allowed to share. For anything from elsewhere, give the source, author and license in the pull request and add it to the credits in the README. Say so if an asset was generated with AI. Never commit passwords, keys or personal data.
 
-The project has no license yet, so ask in your issue if the terms for your contribution matter to you.
+## License for contributions
+
+Emberstep is source-available, and its owner may sell it one day. You keep the copyright in what you contribute, but by opening a pull request you agree to section 4 of the [LICENSE](LICENSE): the owner may use, change, relicense and sell your contribution as part of the game or separately, without paying you. Please only contribute if you are happy with that.
