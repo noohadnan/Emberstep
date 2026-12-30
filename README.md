@@ -80,6 +80,6 @@ Bug reports, reviews and additions are welcome. Start with [CONTRIBUTING.md](CON
 
 ## License
 
-Emberstep is **source-available, not open source**. You can read it, play it, review it and contribute to it, but you can't reuse its code, art or design elsewhere, publish your own version or make money from it without permission. The full terms are in [LICENSE](LICENSE).
+Emberstep is open source under the [GNU General Public License v3](LICENSE). You may use, change, share and even sell it, but if you distribute it or a version of it, you must do so under the same license and provide your source.
 
-Third-party material listed in the credits keeps its own license.
+[NOTICE.md](NOTICE.md) adds permission to combine it with Unity and lists the third-party material, which keeps its own licenses. The owner may also release Emberstep under other terms.

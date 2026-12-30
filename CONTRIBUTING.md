@@ -58,4 +58,10 @@ Only add work you made or are allowed to share. For anything from elsewhere, giv
 
 ## License for contributions
 
-Emberstep is source-available, and its owner may sell it one day. You keep the copyright in what you contribute, but by opening a pull request you agree to section 4 of the [LICENSE](LICENSE): the owner may use, change, relicense and sell your contribution as part of the game or separately, without paying you. Please only contribute if you are happy with that.
+Emberstep is under the [GNU GPL v3](LICENSE), with the Unity permission in [NOTICE.md](NOTICE.md). Its owner may also sell it or release it under other terms one day, so contributions need a little more than the GPL. By opening a pull request, you agree that:
+
+- your contribution is available to everyone under the same license as the project
+- you keep the copyright in it, and you give the owner, Nooh Adnan, a perpetual, worldwide, irrevocable, non-exclusive, royalty-free and transferable license, with the right to sublicense, to use, copy, change, distribute, sell and relicense it, including commercially and under other terms, without payment to you
+- you made it or have the right to submit it on these terms, and you have named anything in it that came from someone else
+
+Please only contribute if you are happy with that.
