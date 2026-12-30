@@ -1,0 +1,70 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Env_Grass
+  m_Shader: {fileID: 4800000, guid: 08e610711274e41dea2493fe4f25a141, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BaseMap:
+        m_Texture: {fileID: 2800000, guid: 396b9d41be0684d878dcf941cdd82dab, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _BreakupMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _LayerMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AlphaClip: 0
+    - _BandPaint: 0.35
+    - _BandSoftness: 0.55
+    - _BreakupScale: 0.33
+    - _Cull: 2
+    - _Cutoff: 0.45
+    - _Drips: 0
+    - _EdgeWear: 0
+    - _EmissionFromMap: 0
+    - _GroundGrime: 0
+    - _JointTwist: 0
+    - _LayerAmount: 0
+    - _LayerScale: 1
+    - _LayerVertex: 0
+    - _RimPower: 3.5
+    - _RimStrength: 0
+    - _TopMoss: 0
+    - _Translucency: 0
+    - _VertexTint: 1
+    - _Weathered: 0
+    - _WindStrength: 0
+    m_Colors:
+    - _BaseColor: {r: 0.95686275, g: 0.9490196, b: 0.8784314, a: 1}
+    - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
+    - _JointA: {r: 0, g: 0, b: 0, a: 0.05}
+    - _JointB: {r: 0, g: 0, b: 0, a: 0.03}
+    - _MossColor: {r: 0.43999997, g: 0.4699999, b: 0.26999995, a: 1}
+    - _RimColor: {r: 1, g: 0.9, b: 0.82, a: 1}
+    - _ShadowTint: {r: 0.52156866, g: 0.50980395, b: 0.57254905, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

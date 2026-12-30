@@ -6,124 +6,143 @@ using UnityEngine.InputSystem;
 namespace Emberstep
 {
     /// <summary>
-    /// 3D articulated greatsword warrior controller for the circular Japanese courtyard sandbox.
-    /// Features camera-relative 360 movement, procedural gait & limb swing, fluid breathing idle,
-    /// secondary scarf lag, jump/land squash, 3D Dead Cells tucked dodge roll, alternating front
-    /// side-to-side light slashes, and behind-the-back full circular overhead heavy slam with
-    /// glowing blade trail, subtle screen shake, and deep resonant ground impact.
+    /// The hero. Reads input and decides what the shared Fighter body does: weapon strings that flow into each other,
+    /// hold-to-guard with a parry on the first instant, sidesteps and rolls that slip through attacks, plunging attacks,
+    /// weapon switching mid-string, and a weapon art paid for with Ember earned by fighting well.
     /// </summary>
-    [RequireComponent(typeof(CharacterController))]
-    public class PlayerController3D : MonoBehaviour
+    public class PlayerController3D : Fighter
     {
+        enum Want { None, Light, Heavy, Dodge, Art, Heal, Swap }
+
         [Header("Movement & Roll")]
-        [SerializeField] float moveSpeed = 7.2f;
-        [SerializeField] float turnSpeed = 14f;
-        [SerializeField] float jumpSpeed = 9.2f;
-        [SerializeField] float gravity = -24f;
-        [SerializeField] float rollSpeed = 12.2f;
-        [SerializeField] float rollDuration = 0.38f;
-        [SerializeField] float rollCooldown = 0.16f;
-        [SerializeField] float arenaRadius = 15.0f;
+        [SerializeField] float moveSpeed = 4.4f;
+        [SerializeField] float lockedSpeed = 2.9f;
+        [SerializeField] float jumpSpeed = 5.8f;
+        [SerializeField] float rollSpeed = 5.8f;
+        [SerializeField] float rollDuration = 0.66f;
+        [SerializeField] float rollCooldown = 0.30f;
+        [SerializeField] float stepSpeed = 6.0f;
+        [SerializeField] float stepDuration = 0.36f;
 
-        [Header("Combat")]
-        [SerializeField] int lightDamage = 28;
-        [SerializeField] int heavyDamage = 95;
-        [SerializeField] float lightRange = 3.2f;
-        [SerializeField] float heavyRange = 4.0f;
+        [Header("Defence")]
+        [SerializeField] float parryWindow = 0.20f;
+        [SerializeField] float mashedParryWindow = 0.09f;
+        [SerializeField] int maxFlasks = 3;
+        [SerializeField] float flaskHeal = 45f;
 
-        [Header("Procedural Motion Tunables")]
-        [SerializeField] float stepFreq = 2.6f;
-        [SerializeField] float bobAmp = 0.09f;
+        [Header("Ember")]
+        [SerializeField] float artCost = 50f;
 
-        [Header("Articulated Rig References")]
-        [SerializeField] Transform visualRoot;
-        [SerializeField] Transform torso;
-        [SerializeField] Transform head;
-        [SerializeField] Transform leftArm;
-        [SerializeField] Transform rightArm;
-        [SerializeField] Transform leftLeg;
-        [SerializeField] Transform rightLeg;
-        [SerializeField] Transform scarfSeg1;
-        [SerializeField] Transform scarfSeg2;
-        [SerializeField] Transform swordPivot;
-        [SerializeField] TrailRenderer swordTrail;
+        const float BufferSeconds = 0.35f, SheatheAfter = 7f, LockRange = 15f;
 
-        CharacterController _cc;
-        InputAction _moveAction;
-        InputAction _jumpAction;
-        InputAction _lightAttackAction;
-        InputAction _heavyAttackAction;
-        InputAction _rollAction;
-        InputAction _cancelAction;
-
+        readonly System.Collections.Generic.List<(InputAction action, System.Action<InputAction.CallbackContext> down, System.Action<InputAction.CallbackContext> up)> _bound = new();
         Vector2 _moveInput;
-        Vector3 _velocity;
-        float _gaitBlend;
-        float _gaitPhase;
-        float _rollCooldownTimer;
-        float _squashTimer;
-        bool _wasGrounded;
-        int _lightComboSide = 1;
-        float _scarfLagYaw;
+        Vector3 _home;
+        Quaternion _homeRotation;
+        Want _want;
+        float _wantUntil, _rollCooldownTimer, _lastBlockPress = -9f, _blockPressedAt = -9f, _lastFight = -99f, _chainUntil;
+        int _chain, _swapTo;
+        bool _blockHeld, _dodgedStrike, _finishing;
+        IStrikeTarget _lock;
 
-        bool _pendingLight;
-        bool _pendingHeavy;
-        bool _pendingRoll;
+        public Vector2 LookInput { get; private set; }
+        public float Ember { get; private set; }
+        public float EmberFraction => Ember / 100f;
+        public float ArtCostFraction => artCost / 100f;
+        public int Flasks { get; private set; }
+        public Transform LockTarget => _lock != null && _lock.CanBeStruck ? _lock.Body : null;
+        public static PlayerController3D Hero { get; private set; }
 
-        public HeroActionState CurrentAction { get; private set; } = HeroActionState.Idle;
-        public bool IsGrounded => _cc != null && _cc.isGrounded;
-        public Transform VisualRoot => visualRoot != null ? visualRoot : transform;
-
-        void Awake()
+        protected override void Awake()
         {
-            _cc = GetComponent<CharacterController>();
-            if (swordTrail != null) swordTrail.emitting = false;
+            base.Awake();
+            Hero = this;
+            _home = transform.position;
+            _homeRotation = transform.rotation;
+            Flasks = maxFlasks;
         }
 
-        void OnEnable()
+        void Start()
         {
-            var actions = InputSystem.actions;
-            if (actions == null) return;
-
-            _moveAction = actions.FindAction("Player/Move");
-            _jumpAction = actions.FindAction("Player/Jump");
-            _lightAttackAction = actions.FindAction("Player/Attack");
-            _heavyAttackAction = actions.FindAction("Player/Interact");
-            _rollAction = actions.FindAction("Player/Sprint");
-            _cancelAction = actions.FindAction("UI/Cancel");
-
-            if (_moveAction != null) { _moveAction.performed += OnMove; _moveAction.canceled += OnMoveCancel; _moveAction.Enable(); }
-            if (_jumpAction != null) { _jumpAction.performed += OnJump; _jumpAction.Enable(); }
-            if (_lightAttackAction != null) { _lightAttackAction.performed += OnLightAction; _lightAttackAction.Enable(); }
-            if (_heavyAttackAction != null) { _heavyAttackAction.performed += OnHeavyAction; _heavyAttackAction.Enable(); }
-            if (_rollAction != null) { _rollAction.performed += OnRollAction; _rollAction.Enable(); }
-            if (_cancelAction != null) { _cancelAction.performed += OnCancelAction; _cancelAction.Enable(); }
+            if (GameLoop.Instance != null) { GameLoop.Instance.SandboxReset += OnSandboxReset; GameLoop.Instance.DuelStarted += OnDuelStarted; }
         }
 
-        void OnDisable()
+        void OnDestroy()
         {
-            if (_moveAction != null) { _moveAction.performed -= OnMove; _moveAction.canceled -= OnMoveCancel; }
-            if (_jumpAction != null) _jumpAction.performed -= OnJump;
-            if (_lightAttackAction != null) _lightAttackAction.performed -= OnLightAction;
-            if (_heavyAttackAction != null) _heavyAttackAction.performed -= OnHeavyAction;
-            if (_rollAction != null) _rollAction.performed -= OnRollAction;
-            if (_cancelAction != null) _cancelAction.performed -= OnCancelAction;
+            if (GameLoop.Instance != null) { GameLoop.Instance.SandboxReset -= OnSandboxReset; GameLoop.Instance.DuelStarted -= OnDuelStarted; }
+            if (Hero == this) Hero = null;
         }
 
-        void OnMove(InputAction.CallbackContext ctx) => SetMoveInput(ctx.ReadValue<Vector2>());
-        void OnMoveCancel(InputAction.CallbackContext ctx) => SetMoveInput(Vector2.zero);
-        void OnJump(InputAction.CallbackContext ctx) => TriggerJump();
-        void OnLightAction(InputAction.CallbackContext ctx) => _pendingLight = true;
-        void OnHeavyAction(InputAction.CallbackContext ctx) => _pendingHeavy = true;
-        void OnRollAction(InputAction.CallbackContext ctx) => _pendingRoll = true;
+        // ---- Input ---------------------------------------------------------------------------------------------
 
-        void OnCancelAction(InputAction.CallbackContext ctx)
+        protected override void OnEnable()
         {
-            if (GameLoop.Instance != null && (GameLoop.Instance.State == RunState.Running || GameLoop.Instance.State == RunState.Paused))
-                GameLoop.Instance.TogglePause();
+            base.OnEnable();
+            Bind("Player/Move", c => SetMoveInput(c.ReadValue<Vector2>()), c => SetMoveInput(Vector2.zero));
+            Bind("Player/Look", c => LookInput = c.control.device is Gamepad ? c.ReadValue<Vector2>() : Vector2.zero, c => LookInput = Vector2.zero);
+            Bind("Player/Jump", c => TriggerJump());
+            Bind("Player/Attack", c => Ask(Want.Light));
+            Bind("Player/Interact", c => Ask(Want.Heavy));
+            Bind("Player/Sprint", c => Ask(Want.Dodge));
+            Bind("Player/Crouch", c => Ask(Want.Dodge));
+            Bind("Player/Block", c => SetBlock(true), c => SetBlock(false));
+            Bind("Player/LockOn", c => ToggleLock());
+            Bind("Player/WeaponArt", c => Ask(Want.Art));
+            Bind("Player/Heal", c => Ask(Want.Heal));
+            Bind("Player/NextWeapon", c => SelectWeapon((System.Array.IndexOf(Armory.All, Weapon) + 1) % Armory.All.Length));
+            for (int i = 0; i < Armory.All.Length; i++) { int slot = i; Bind("Player/Weapon" + (i + 1), c => SelectWeapon(slot)); }
+            Bind("UI/Cancel", c =>
+            {
+                if (GameLoop.Instance != null && (GameLoop.Instance.State == RunState.Running || GameLoop.Instance.State == RunState.Paused)) GameLoop.Instance.TogglePause();
+            });
         }
+
+        protected override void OnDisable()
+        {
+            base.OnDisable();
+            foreach (var (action, down, up) in _bound)
+            {
+                action.performed -= down;
+                if (up != null) action.canceled -= up;
+            }
+            _bound.Clear();
+        }
+
+        void Bind(string name, System.Action<InputAction.CallbackContext> down, System.Action<InputAction.CallbackContext> up = null)
+        {
+            var action = InputSystem.actions != null ? InputSystem.actions.FindAction(name) : null;
+            if (action == null) return;
+            action.performed += down;
+            if (up != null) action.canceled += up;
+            action.Enable();
+            _bound.Add((action, down, up));
+        }
+
+        void Ask(Want want) { _want = want; _wantUntil = Time.time + BufferSeconds; }
 
         public void SetMoveInput(Vector2 input) => _moveInput = input;
+        public void TriggerLightMelee() => Ask(Want.Light);
+        public void TriggerHeavyMelee() => Ask(Want.Heavy);
+        public void TriggerRoll() => Ask(Want.Dodge);
+        public void TriggerArt() => Ask(Want.Art);
+        public void TriggerHeal() => Ask(Want.Heal);
+
+        public void SelectWeapon(int slot)
+        {
+            if (slot < 0 || slot >= Armory.All.Length || Armory.All[slot] == Weapon) return;
+            _swapTo = slot;
+            Ask(Want.Swap);
+        }
+
+        public void SetBlock(bool held)
+        {
+            if (held && !_blockHeld)
+            {
+                _lastBlockPress = _blockPressedAt;
+                _blockPressedAt = Time.time;
+            }
+            _blockHeld = held;
+        }
 
         public void TriggerJump()
         {
@@ -132,108 +151,162 @@ namespace Emberstep
                 GameLoop.Instance.StartRun();
                 return;
             }
-            if (GameLoop.Instance == null || GameLoop.Instance.State != RunState.Running) return;
-            if (CurrentAction == HeroActionState.Roll || CurrentAction == HeroActionState.LightMelee || CurrentAction == HeroActionState.HeavyMelee) return;
-            if (_cc.isGrounded)
+            if (!Playing || !Free || !_cc.isGrounded) return;
+            CurrentAction = HeroActionState.Jump;
+            _velocity.y = jumpSpeed;
+            FeelAndVfxManager.Instance?.PlayJumpPuff(transform.position);
+        }
+
+        public void ToggleLock()
+        {
+            if (!Playing) return;
+            _lock = LockTarget != null ? null : FindTarget(LockRange, 180f);
+        }
+
+        // ---- Choosing actions ----------------------------------------------------------------------------------
+
+        bool Recovering => Attacking && Phase == StrikePhase.Recover;
+        bool Committed => Attacking && (Phase == StrikePhase.Swing || (CurrentMove != null && CurrentMove.Armored && Phase == StrikePhase.Windup));
+
+        const float DodgeCost = 16f, Winded = 6f;
+        static float Cost(Move m) => (m.Heavy ? 17f : 8f);
+
+        bool TryPerform(Want want)
+        {
+            if (Guard < Winded && (want == Want.Light || want == Want.Heavy || want == Want.Dodge)) return false; // out of breath: wait for it
+            bool open = Free || Recovering;
+            switch (want)
             {
-                _velocity.y = jumpSpeed;
-                FeelAndVfxManager.Instance?.PlayJumpPuff(transform.position);
+                case Want.Light:
+                    if (CurrentAction == HeroActionState.Jump) { Begin(Plunge()); return true; }
+                    if (!open) return false;
+                    _chain = Recovering || Time.time < _chainUntil ? (_chain + 1) % Weapon.Lights.Length : 0;
+                    Begin(Play(Weapon.Lights[_chain]));
+                    return true;
+
+                case Want.Heavy:
+                    if (CurrentAction == HeroActionState.Jump) { Begin(Plunge()); return true; }
+                    if (!open) return false;
+                    _chain = -1;
+                    if (_lock is Fighter foe && foe.GuardBroken && foe.CanBeStruck && FlatDistance(foe.Body) < 4.5f || FindBroken(out foe))
+                    {
+                        _lock = foe;
+                        _finishing = true;
+                        Begin(Play(Weapon.Finisher));
+                        GameLoop.Instance.Notify(CombatMoment.Finisher, foe.Chest);
+                    }
+                    else Begin(Play(Weapon.Heavy));
+                    return true;
+
+                case Want.Dodge:
+                    if (CurrentAction == HeroActionState.Step) { Begin(Roll()); return true; } // a second press turns the sidestep into a roll
+                    if (_rollCooldownTimer > 0f || Committed || !(open || Attacking || CurrentAction == HeroActionState.Heal)) return false;
+                    Begin(LockTarget != null ? Sidestep() : Roll());
+                    return true;
+
+                case Want.Art:
+                    if (!open) return false;
+                    if (Ember < artCost) { GameLoop.Instance.Notify(CombatMoment.Denied, Chest); return true; }
+                    Ember -= artCost;
+                    GameLoop.Instance.Notify(CombatMoment.Art, Chest);
+                    Begin(Art());
+                    return true;
+
+                case Want.Heal:
+                    if (!Free) return false;
+                    if (Flasks <= 0 || Health >= maxHealth) { GameLoop.Instance.Notify(CombatMoment.Denied, Chest); return true; }
+                    Begin(Heal());
+                    return true;
+
+                case Want.Swap:
+                    if (!open) return false;
+                    bool flowing = Recovering;
+                    Equip(Armory.All[_swapTo]);
+                    GameLoop.Instance.NotifyWeapon(Weapon, Chest);
+                    _chain = -1;
+                    WeaponDrawn = true;
+                    _lastFight = Time.time;
+                    if (flowing) Begin(Play(Weapon.Entry)); // switching inside a string is itself an attack
+                    return true;
             }
+            return true;
         }
 
-        public void TriggerLightMelee()
+        void Begin(IEnumerator action)
         {
-            if (GameLoop.Instance == null || GameLoop.Instance.State != RunState.Running) return;
-            if (CurrentAction == HeroActionState.Roll || CurrentAction == HeroActionState.LightMelee || CurrentAction == HeroActionState.HeavyMelee) return;
-            StartCoroutine(DoLightMelee());
+            Interrupt();
+            _dodgedStrike = false;
+            StartCoroutine(action);
         }
 
-        public void TriggerHeavyMelee()
+        IEnumerator Play(Move m)
         {
-            if (GameLoop.Instance == null || GameLoop.Instance.State != RunState.Running) return;
-            if (CurrentAction == HeroActionState.Roll || CurrentAction == HeroActionState.LightMelee || CurrentAction == HeroActionState.HeavyMelee) return;
-            StartCoroutine(DoHeavyMelee());
+            _lastFight = Time.time;
+            Exert(_finishing ? 0f : Cost(m));
+            return Attack(m, m.Windup * Weapon.Heft, m.Recover * Weapon.Heft);
         }
 
-        public void TriggerRoll()
+        protected override void EndAction()
         {
-            if (GameLoop.Instance == null || GameLoop.Instance.State != RunState.Running) return;
-            if (_rollCooldownTimer > 0f || CurrentAction == HeroActionState.Roll) return;
-            if (CurrentAction == HeroActionState.LightMelee || CurrentAction == HeroActionState.HeavyMelee) return;
-            StartCoroutine(DoRoll());
+            if (Attacking) { _chainUntil = Time.time + 0.6f; _lastFight = Time.time; }
+            _finishing = false;
+            base.EndAction();
         }
 
         void Update()
         {
             if (_rollCooldownTimer > 0f) _rollCooldownTimer -= Time.deltaTime;
-            if (_squashTimer > 0f) _squashTimer -= Time.deltaTime;
-
-            bool pointerOverUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            if (_pendingLight) { _pendingLight = false; if (!pointerOverUi) TriggerLightMelee(); }
-            if (_pendingHeavy) { _pendingHeavy = false; if (!pointerOverUi) TriggerHeavyMelee(); }
-            if (_pendingRoll) { _pendingRoll = false; TriggerRoll(); }
-
-            if (GameLoop.Instance == null || GameLoop.Instance.State != RunState.Running)
+            if (!Playing)
             {
-                UpdateProceduralMotion(0f);
+                _want = Want.None;
+                _stride = Vector3.zero;
+                UpdateSecondary();
                 return;
             }
 
-            Vector3 moveDir = GetCameraRelativeDirection(_moveInput);
-            bool inCombat = CurrentAction == HeroActionState.LightMelee || CurrentAction == HeroActionState.HeavyMelee;
-
-            Vector3 horizontalVel;
-            if (CurrentAction == HeroActionState.Roll)
+            if (_want != Want.None)
             {
-                horizontalVel = transform.forward * rollSpeed;
-            }
-            else if (inCombat)
-            {
-                horizontalVel = Vector3.zero;
-            }
-            else
-            {
-                horizontalVel = moveDir * moveSpeed;
-                if (moveDir.sqrMagnitude > 0.01f)
-                {
-                    Quaternion targetRot = Quaternion.LookRotation(moveDir, Vector3.up);
-                    transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * turnSpeed);
-                }
+                bool click = _want == Want.Light || _want == Want.Heavy;
+                if (Time.time > _wantUntil || (click && _wantUntil - Time.time > BufferSeconds - 0.02f && EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())) _want = Want.None;
+                else if (TryPerform(_want)) _want = Want.None;
             }
 
-            if (_cc.isGrounded && _velocity.y < 0f) _velocity.y = -2f;
-            _velocity.y += gravity * Time.deltaTime;
-
-            Vector3 motion = (horizontalVel + Vector3.up * _velocity.y) * Time.deltaTime;
-            _cc.Move(motion);
-
-            // Soft circular arena clamp inside the courtyard walls
-            Vector2 flat = new Vector2(transform.position.x, transform.position.z);
-            if (flat.magnitude > arenaRadius)
+            // Guarding cancels anything short of a swing; a quick tap still holds long enough to parry
+            bool guard = _blockHeld || Time.time - _blockPressedAt < parryWindow;
+            if (guard && _cc.isGrounded && CurrentAction != HeroActionState.Block && (Free || Recovering || (Attacking && !Committed && Time.time - _blockPressedAt < 0.1f)))
             {
-                flat = flat.normalized * arenaRadius;
-                _cc.enabled = false;
-                transform.position = new Vector3(flat.x, transform.position.y, flat.y);
-                _cc.enabled = true;
+                Interrupt();
+                CurrentAction = HeroActionState.Block;
+                WeaponDrawn = true;
             }
+            else if (!guard && CurrentAction == HeroActionState.Block) CurrentAction = HeroActionState.Idle;
+            if (CurrentAction == HeroActionState.Block) _lastFight = Time.time;
 
-            if (_cc.isGrounded && !_wasGrounded && _velocity.y <= 0f)
-            {
-                _squashTimer = 0.12f;
-                FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
-            }
-            _wasGrounded = _cc.isGrounded;
+            Transform target = LockTarget;
+            if (_lock != null && (target == null || FlatDistance(target) > LockRange + 4f)) { _lock = null; target = null; }
 
-            if (!inCombat && CurrentAction != HeroActionState.Roll)
+            Vector3 dir = GetCameraRelativeDirection(_moveInput);
+            float speed = CurrentAction switch
             {
-                float speedN = horizontalVel.magnitude / Mathf.Max(0.1f, moveSpeed);
-                CurrentAction = !_cc.isGrounded ? HeroActionState.Jump : (speedN > 0.1f ? HeroActionState.Run : HeroActionState.Idle);
-                UpdateProceduralMotion(speedN);
-            }
-            else
+                HeroActionState.Block => 1.5f,
+                HeroActionState.Heal => 1.2f,
+                HeroActionState.Idle or HeroActionState.Run or HeroActionState.Jump => target != null ? lockedSpeed : moveSpeed,
+                _ => 0f
+            };
+            Vector3 wish = dir * speed;
+            if (speed > 0f)
             {
-                UpdateScarfSecondary(horizontalVel.magnitude / moveSpeed);
+                if (target != null) FaceToward(target, turnSpeed);
+                else if (dir.sqrMagnitude > 0.01f) FaceDirection(dir, turnSpeed);
             }
+            Motor(wish);
+
+            float speedN = Vector3.ProjectOnPlane(_stride, Vector3.up).magnitude / Mathf.Max(0.1f, moveSpeed);
+            if (CurrentAction == HeroActionState.Idle || CurrentAction == HeroActionState.Run || CurrentAction == HeroActionState.Jump)
+                CurrentAction = !_cc.isGrounded ? HeroActionState.Jump : speedN > 0.1f ? HeroActionState.Run : HeroActionState.Idle;
+            if (target != null) _lastFight = Time.time;
+            if (Free) WeaponDrawn = Time.time - _lastFight < SheatheAfter;
+            UpdateSecondary();
         }
 
         Vector3 GetCameraRelativeDirection(Vector2 input)
@@ -243,210 +316,214 @@ namespace Emberstep
             if (cam == null) return new Vector3(input.x, 0f, input.y).normalized;
             Vector3 fwd = cam.transform.forward; fwd.y = 0f; fwd.Normalize();
             Vector3 right = cam.transform.right; right.y = 0f; right.Normalize();
-            return (fwd * input.y + right * input.x).normalized;
+            return Vector3.ClampMagnitude(fwd * input.y + right * input.x, 1f);
         }
 
-        void UpdateProceduralMotion(float speedN)
+        // ---- Targets -------------------------------------------------------------------------------------------
+
+        protected override Transform AimTarget(float reach)
         {
-            // Smooth settle into idle breathing (never hard-freezes)
-            _gaitBlend = Mathf.MoveTowards(_gaitBlend, speedN, Time.deltaTime * 4.5f);
-            _gaitPhase += Time.deltaTime * stepFreq * Mathf.PI * 2f * Mathf.Max(0.35f, _gaitBlend);
+            if (LockTarget != null) return LockTarget;
+            var t = FindTarget(reach, 75f);
+            return t?.Body;
+        }
 
-            float sinGait = Mathf.Sin(_gaitPhase);
-            float breath = Mathf.Sin(Time.time * 2.6f);
-
-            if (visualRoot != null)
+        IStrikeTarget FindTarget(float reach, float halfAngle)
+        {
+            Vector3 look = GetCameraRelativeDirection(_moveInput);
+            if (look == Vector3.zero || halfAngle > 90f) look = transform.forward;
+            IStrikeTarget best = null;
+            float bestScore = float.MaxValue;
+            foreach (var t in Targets)
             {
-                float bobY = Mathf.Abs(sinGait) * bobAmp * _gaitBlend + breath * 0.018f * (1f - _gaitBlend);
-                visualRoot.localPosition = new Vector3(0f, bobY, 0f);
-
-                Vector3 targetScale = Vector3.one;
-                if (_squashTimer > 0f) targetScale = new Vector3(1.12f, 0.85f, 1.12f);
-                else if (!_cc.isGrounded && _velocity.y > 0.5f) targetScale = new Vector3(0.92f, 1.10f, 0.92f);
-                visualRoot.localScale = Vector3.Lerp(visualRoot.localScale, targetScale, Time.deltaTime * 16f);
-
-                float leanPitch = 8.5f * _gaitBlend;
-                float rollSway = sinGait * 2.5f * _gaitBlend;
-                visualRoot.localRotation = Quaternion.Lerp(visualRoot.localRotation, Quaternion.Euler(leanPitch, 0f, rollSway), Time.deltaTime * 14f);
+                if (ReferenceEquals(t, this) || !t.CanBeStruck) continue;
+                Vector3 to = Vector3.ProjectOnPlane(t.Body.position - transform.position, Vector3.up);
+                float angle = Vector3.Angle(look, to);
+                if (to.magnitude > reach || (angle > halfAngle && to.magnitude > 1f)) continue;
+                float score = to.magnitude + angle * 0.03f + (t is Fighter ? 0f : 4f);
+                if (score < bestScore) { bestScore = score; best = t; }
             }
-
-            if (torso != null)
-                torso.localScale = new Vector3(1f - breath * 0.015f, 1f + breath * 0.025f, 1f);
-
-            // Opposing limb swing
-            float legSwing = sinGait * 34f * _gaitBlend;
-            float armSwing = sinGait * 26f * _gaitBlend;
-            if (leftLeg != null) leftLeg.localRotation = Quaternion.Euler(legSwing, 0f, 0f);
-            if (rightLeg != null) rightLeg.localRotation = Quaternion.Euler(-legSwing, 0f, 0f);
-            if (leftArm != null) leftArm.localRotation = Quaternion.Euler(-armSwing, 0f, 8f);
-            if (rightArm != null) rightArm.localRotation = Quaternion.Euler(armSwing, 0f, -8f);
-
-            // Greatsword resting diagonally across back
-            if (swordPivot != null)
-            {
-                swordPivot.localPosition = Vector3.Lerp(swordPivot.localPosition, new Vector3(0.18f, 1.32f, -0.26f), Time.deltaTime * 14f);
-                swordPivot.localRotation = Quaternion.Slerp(swordPivot.localRotation, Quaternion.Euler(22f + breath * 2f, 0f, 38f), Time.deltaTime * 14f);
-            }
-
-            UpdateScarfSecondary(_gaitBlend);
+            return best;
         }
 
-        void UpdateScarfSecondary(float speedN)
+        bool FindBroken(out Fighter foe)
         {
-            float flutter = Mathf.Sin(Time.time * (3.5f + speedN * 6f)) * (7f + speedN * 14f);
-            float trailPitch = 18f + speedN * 48f;
-            _scarfLagYaw = Mathf.Lerp(_scarfLagYaw, flutter, Time.deltaTime * 10f);
-            if (scarfSeg1 != null) scarfSeg1.localRotation = Quaternion.Euler(trailPitch, _scarfLagYaw, 0f);
-            if (scarfSeg2 != null) scarfSeg2.localRotation = Quaternion.Euler(trailPitch * 0.45f, _scarfLagYaw * 1.35f, 0f);
+            foreach (var t in Targets)
+                if (t is Fighter f && f != this && f.GuardBroken && f.CanBeStruck && FlatDistance(f.Body) < 4.5f) { foe = f; return true; }
+            foe = null;
+            return false;
         }
 
-        IEnumerator DoRoll()
+        // ---- Results -------------------------------------------------------------------------------------------
+
+        void GainEmber(float amount) => Ember = Mathf.Min(100f, Ember + amount);
+
+        protected override void OnStrikeResolved(Move m, IStrikeTarget target, StrikeResult result)
         {
-            CurrentAction = HeroActionState.Roll;
+            if (result == StrikeResult.Hit || result == StrikeResult.Killed) GainEmber(m.Armored ? 0f : (m.Heavy ? 9f : 5f) / m.Hits);
+            else if (result == StrikeResult.Blocked) GainEmber(2f / m.Hits);
+            if (_finishing && (result == StrikeResult.Hit || result == StrikeResult.Killed)) FeelAndVfxManager.Instance?.SlowMotion(0.35f, 0.22f);
+        }
+
+        protected override Defence Defend(in Strike strike, bool facing)
+        {
+            if (CurrentAction != HeroActionState.Block || !facing) return Defence.None;
+            float window = _blockPressedAt - _lastBlockPress < 0.55f ? mashedParryWindow : parryWindow; // mashing guard shortens the window
+            return Time.time - _blockPressedAt <= window ? Defence.Parry : Defence.Block;
+        }
+
+        protected override void OnDefended(Defence how, in Strike strike)
+        {
+            if (how != Defence.Parry) return;
+            GainEmber(16f);
+            _lastBlockPress = -9f; // a clean parry earns the full window for the next hit of the string
+        }
+
+        protected override void OnEvaded()
+        {
+            if (_dodgedStrike) return;
+            _dodgedStrike = true;
+            GainEmber(14f);
+            GameLoop.Instance.Notify(CombatMoment.PerfectDodge, Chest);
+        }
+
+        protected override void OnHurt(in Strike strike)
+        {
+            _lastFight = Time.time;
+            GameLoop.Instance.Notify(CombatMoment.Hurt, Chest);
+            if (Health <= 0f || (Attacking && CurrentMove != null && CurrentMove.Armored)) return;
+            React(HeroActionState.Hurt, strike.Heavy ? 0.80f : 0.45f);
+        }
+
+        protected override void OnKilled()
+        {
+            Interrupt();
+            _lock = null;
+            CurrentAction = HeroActionState.Down;
+            StartCoroutine(Fall());
+        }
+
+        IEnumerator Fall()
+        {
+            GameLoop.Instance.Notify(CombatMoment.HeroFell, Chest);
+            yield return new WaitForSeconds(2.2f);
+            GameLoop.Instance.EndDuel(false);
+            Refresh();
+            Teleport(_home, _homeRotation);
+        }
+
+        void Refresh()
+        {
+            Restore();
+            Flasks = maxFlasks;
+            Ember = 0f;
+            _lock = null;
+            WeaponDrawn = false;
+            _lastFight = -99f;
+        }
+
+        void OnSandboxReset() { Refresh(); Teleport(_home, _homeRotation); }
+
+        void OnDuelStarted(Fighter foe) => _lock = foe;
+
+        /// <summary>A won duel refills the flasks, so every bout starts fair.</summary>
+        public void RewardVictory()
+        {
+            Flasks = maxFlasks;
+            Health = Mathf.Min(maxHealth, Health + 40f);
+        }
+
+        // ---- Actions -------------------------------------------------------------------------------------------
+
+        IEnumerator Sidestep()
+        {
+            CurrentAction = HeroActionState.Step;
+            ActionSeconds = stepDuration;
+            Exert(DodgeCost);
+            _lastFight = Time.time;
             AudioSynthManager.Instance?.PlayDodgeRoll();
             FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
+            Vector3 dir = GetCameraRelativeDirection(_moveInput);
+            dir = dir == Vector3.zero ? -transform.forward : dir.normalized;
+            Invulnerable = true;
+            for (float t = 0f; t < 1f; t += Time.deltaTime / stepDuration)
+            {
+                _drive = dir * (stepSpeed * (1.25f - 0.9f * t * t));
+                if (t > 0.70f) Invulnerable = false;
+                FaceToward(LockTarget, turnSpeed);
+                yield return null;
+            }
+            _rollCooldownTimer = 0.10f;
+            EndAction();
+        }
 
-            if (leftLeg != null) leftLeg.localRotation = Quaternion.Euler(-65f, 0f, 0f);
-            if (rightLeg != null) rightLeg.localRotation = Quaternion.Euler(-65f, 0f, 0f);
-            if (leftArm != null) leftArm.localRotation = Quaternion.Euler(-55f, 0f, 20f);
-            if (rightArm != null) rightArm.localRotation = Quaternion.Euler(-55f, 0f, -20f);
-
-            float elapsed = 0f;
-            while (elapsed < rollDuration)
+        IEnumerator Roll()
+        {
+            CurrentAction = HeroActionState.Roll;
+            ActionSeconds = rollDuration;
+            Exert(DodgeCost);
+            AudioSynthManager.Instance?.PlayDodgeRoll();
+            FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
+            Vector3 dir = GetCameraRelativeDirection(_moveInput);
+            if (dir != Vector3.zero) transform.rotation = Quaternion.LookRotation(dir);
+            _drive = transform.forward * rollSpeed;
+            Invulnerable = true;
+            for (float elapsed = 0f; elapsed < rollDuration;)
             {
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / rollDuration);
-                if (visualRoot != null)
-                {
-                    float arcY = Mathf.Sin(t * Mathf.PI) * 0.45f;
-                    visualRoot.localPosition = new Vector3(0f, 0.55f + arcY, 0f);
-                    visualRoot.localRotation = Quaternion.Euler(360f * t, 0f, 0f);
-                }
+                if (t > 0.65f) Invulnerable = false;
                 yield return null;
             }
-
-            if (visualRoot != null)
-            {
-                visualRoot.localPosition = Vector3.zero;
-                visualRoot.localRotation = Quaternion.identity;
-            }
-            _squashTimer = 0.10f;
             _rollCooldownTimer = rollCooldown;
-            CurrentAction = HeroActionState.Idle;
+            EndAction();
         }
 
-        IEnumerator DoLightMelee()
+        IEnumerator Art()
         {
-            CurrentAction = HeroActionState.LightMelee;
-            _lightComboSide = -_lightComboSide;
-
-            // Wind-up to one side
-            float startYaw = _lightComboSide > 0 ? -95f : 95f;
-            float endYaw = _lightComboSide > 0 ? 105f : -105f;
-            swordPivot.localPosition = new Vector3(0f, 1.20f, 0.35f);
-            swordPivot.localRotation = Quaternion.Euler(86f, startYaw, 0f);
-            if (visualRoot != null) visualRoot.localRotation = Quaternion.Euler(6f, startYaw * 0.25f, 0f);
-            yield return new WaitForSeconds(0.06f);
-
-            // Crisp horizontal side-to-side slash across front
-            AudioSynthManager.Instance?.PlayLightSwing();
-            if (swordTrail != null)
-            {
-                swordTrail.startColor = Palette.SlashLight;
-                swordTrail.endColor = Palette.WithAlpha(Palette.SlashLight, 0f);
-                swordTrail.Clear();
-                swordTrail.emitting = true;
-            }
-
-            bool hitApplied = false;
-            for (float t = 0f; t < 1f; t += Time.deltaTime / 0.16f)
-            {
-                float e = Ease.OutCubic(t);
-                float yaw = Mathf.Lerp(startYaw, endYaw, e);
-                swordPivot.localRotation = Quaternion.Euler(86f, yaw, 0f);
-                if (visualRoot != null) visualRoot.localRotation = Quaternion.Euler(10f, yaw * 0.22f, 0f);
-                if (!hitApplied && t >= 0.38f)
-                {
-                    hitApplied = true;
-                    ApplyMeleeHit(lightRange, lightDamage, isHeavy: false);
-                }
-                yield return null;
-            }
-
-            if (swordTrail != null) swordTrail.emitting = false;
-            yield return new WaitForSeconds(0.07f);
-            if (visualRoot != null) visualRoot.localRotation = Quaternion.identity;
-            CurrentAction = HeroActionState.Idle;
+            _lastFight = Time.time;
+            foreach (var m in Weapon.Art) yield return Attack(m, m.Windup * Weapon.Heft, m.Recover * Weapon.Heft);
         }
 
-        IEnumerator DoHeavyMelee()
+        /// <summary>Hangs for a beat at the top, then drives the weapon into the ground.</summary>
+        IEnumerator Plunge()
         {
+            _lastFight = Time.time;
             CurrentAction = HeroActionState.HeavyMelee;
-
-            // Phase 1: Pull the colossal greatsword low BEHIND the hero's back
+            WeaponDrawn = true;
             AudioSynthManager.Instance?.PlayHeavyWindup();
-            swordPivot.localPosition = new Vector3(0f, 1.25f, 0.10f);
-            for (float t = 0f; t < 1f; t += Time.deltaTime / 0.26f)
+            for (float t = 0f; t < 1f; t += Time.deltaTime / 0.14f)
             {
-                float e = Ease.OutCubic(t);
-                swordPivot.localRotation = Quaternion.Euler(Mathf.Lerp(20f, -135f, e), 0f, 0f);
-                if (visualRoot != null) visualRoot.localRotation = Quaternion.Euler(Mathf.Lerp(0f, -14f, e), 0f, 0f);
+                _velocity.y = Mathf.Max(_velocity.y, 0.3f);
+                FaceToward(AimTarget(6f), 20f);
                 yield return null;
             }
-
-            // Phase 2: Full circular overhead 3D arc (-135° behind -> 0° overhead -> +102° ground slam in front!)
-            AudioSynthManager.Instance?.PlayHeavySwingWhoosh();
-            if (swordTrail != null)
+            for (float t = 0f; t < 1.2f && !_cc.isGrounded; t += Time.deltaTime)
             {
-                swordTrail.startColor = Palette.SlashHeavyCore;
-                swordTrail.endColor = Palette.WithAlpha(Palette.SlashHeavyEdge, 0f);
-                swordTrail.Clear();
-                swordTrail.emitting = true;
-            }
-
-            bool hitApplied = false;
-            for (float t = 0f; t < 1f; t += Time.deltaTime / 0.22f)
-            {
-                float e = t * t;
-                float pitch = Mathf.Lerp(-135f, 102f, e);
-                swordPivot.localPosition = new Vector3(0f, 1.28f, Mathf.Lerp(0.10f, 0.55f, e));
-                swordPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
-                if (visualRoot != null) visualRoot.localRotation = Quaternion.Euler(Mathf.Lerp(-14f, 16f, e), 0f, 0f);
-
-                if (!hitApplied && t >= 0.65f)
-                {
-                    hitApplied = true;
-                    ApplyMeleeHit(heavyRange, heavyDamage, isHeavy: true);
-                }
+                _velocity.y = Mathf.Min(_velocity.y, -9f);
+                _drive = transform.forward * 2.5f;
                 yield return null;
             }
-
-            // Phase 3: Ground slam! Deep impact audio + subtle Cinemachine screen shake + dust/sparks
-            Vector3 impactPos = transform.position + transform.forward * 3.1f + Vector3.up * 0.08f;
-            AudioSynthManager.Instance?.PlayHeavyGroundImpact();
-            GameLoop.Instance?.NotifyHeavyGroundSlam(impactPos);
-
-            yield return new WaitForSeconds(0.08f);
-            if (swordTrail != null) swordTrail.emitting = false;
-            yield return new WaitForSeconds(0.20f);
-
-            if (visualRoot != null) visualRoot.localRotation = Quaternion.identity;
-            CurrentAction = HeroActionState.Idle;
+            _drive = Vector3.zero;
+            var slam = Weapon.Heavy;
+            yield return Attack(new Move
+            {
+                Clip = Weapon.MotionId + "_over", Falling = true,
+                Windup = 0.01f, Swing = 0.10f, Recover = 0.28f, HitAt = 0.5f, Range = Weapon.Lights[0].Range + 0.7f, Arc = 110f, Lunge = 0.6f,
+                Damage = Mathf.RoundToInt(slam.Damage * 0.85f), GuardDamage = slam.GuardDamage + 10f, Heavy = true, Slam = true, Armored = true
+            }, 0.01f, 0.28f);
         }
 
-        void ApplyMeleeHit(float range, int damage, bool isHeavy)
+        IEnumerator Heal()
         {
-            Vector3 center = transform.position + transform.forward * (range * 0.55f) + Vector3.up * 1.1f;
-            var hits = Physics.OverlapSphere(center, range * 0.62f);
-            foreach (var h in hits)
-            {
-                var dummy = h.GetComponentInParent<TrainingDummy3D>();
-                if (dummy != null)
-                {
-                    dummy.TakeHit(damage, isHeavy, transform.forward);
-                    break;
-                }
-            }
+            CurrentAction = HeroActionState.Heal;
+            ActionSeconds = 1.35f;
+            yield return new WaitForSeconds(0.9f);
+            Flasks--;
+            Health = Mathf.Min(maxHealth, Health + flaskHeal);
+            GameLoop.Instance.Notify(CombatMoment.Heal, Chest);
+            yield return new WaitForSeconds(0.45f);
+            EndAction();
         }
     }
 }

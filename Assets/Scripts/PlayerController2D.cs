@@ -12,7 +12,13 @@ namespace Emberstep
         Jump,
         Roll,
         LightMelee,
-        HeavyMelee
+        HeavyMelee,
+        Block,
+        Step,
+        Hurt,
+        Stagger,
+        Down,
+        Heal
     }
 
     /// <summary>

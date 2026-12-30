@@ -7,7 +7,7 @@ namespace Emberstep
     /// 3D cel-shaded wooden & bound-straw Training Dummy that wobbles away from strikes
     /// using directional 3D spring physics and flashes on impact.
     /// </summary>
-    public class TrainingDummy3D : MonoBehaviour
+    public class TrainingDummy3D : MonoBehaviour, IStrikeTarget
     {
         [SerializeField] Transform wobblePivot;
         [SerializeField] Renderer[] flashRenderers;
@@ -25,6 +25,17 @@ namespace Emberstep
                 flashRenderers = GetComponentsInChildren<Renderer>();
         }
 
+        public Transform Body => transform;
+        public bool CanBeStruck => isActiveAndEnabled;
+        void OnEnable() => Fighter.Targets.Add(this);
+        void OnDisable() => Fighter.Targets.Remove(this);
+
+        public StrikeResult ReceiveStrike(in Strike strike)
+        {
+            TakeHit(strike.Damage, strike.Heavy, strike.Direction);
+            return StrikeResult.Hit;
+        }
+
         void Update()
         {
             Vector2 spring = -150f * _wobbleAngle;
@@ -37,7 +48,7 @@ namespace Emberstep
         public void TakeHit(int damage, bool isHeavy, Vector3 hitDirection)
         {
             Vector3 flat = new Vector3(hitDirection.x, 0f, hitDirection.z).normalized;
-            float impulse = isHeavy ? 460f : 230f;
+            float impulse = isHeavy ? 330f : 170f;
             _wobbleVel += new Vector2(flat.z * impulse, -flat.x * impulse);
 
             if (_flashRoutine != null) StopCoroutine(_flashRoutine);
@@ -49,7 +60,7 @@ namespace Emberstep
 
         IEnumerator HitFlash(bool isHeavy)
         {
-            Color em = isHeavy ? Palette.SlashHeavyCore * 1.4f : Palette.SlashLight * 0.9f;
+            Color em = Palette.SlashLight * (isHeavy ? 0.30f : 0.18f);
             SetEmission(em);
             yield return new WaitForSecondsRealtime(isHeavy ? 0.12f : 0.065f);
             SetEmission(Palette.WithAlpha(Palette.ShadowDark, 0f));

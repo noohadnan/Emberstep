@@ -25,7 +25,7 @@
     "player_role": "symmetric",
     "consent_surfaces": ["none"],
     "declared_by": "agent",
-    "confidence_notes": "Initial greatsword combat sandbox for testing idle, run, jump, dodge roll, light melee, heavy melee, and training dummy."
+    "confidence_notes": "Initial combat sandbox: four weapons (greatsword, katana, twin blades, naginata), parry / guard / dodge duels against a respawning duelist, and a training dummy. The duels sit in a walled town of seven wards (ArtSource/town_plan.py); a ward is a standing state, closed while a duel runs so the two never nest."
   },
   "screens": [
     {
@@ -78,5 +78,18 @@
         "difficulty": "sandbox"
       }
     ]
-  }
+  },
+  "phases": [
+    { "id": "phase_duel_katana", "name": "Duel: Katana", "kind": "round" },
+    { "id": "phase_duel_naginata", "name": "Duel: Naginata", "kind": "round" },
+    { "id": "phase_duel_twinblades", "name": "Duel: Twin Blades", "kind": "round" },
+    { "id": "phase_duel_greatsword", "name": "Duel: Greatsword", "kind": "round" },
+    { "id": "phase_ward_plaza", "name": "Ward: Duel Plaza", "kind": "state" },
+    { "id": "phase_ward_market", "name": "Ward: Market", "kind": "state" },
+    { "id": "phase_ward_craft", "name": "Ward: Dojo and Craftsmen", "kind": "state" },
+    { "id": "phase_ward_shrine", "name": "Ward: Shrine Approach", "kind": "state" },
+    { "id": "phase_ward_canal", "name": "Ward: Canal", "kind": "state" },
+    { "id": "phase_ward_garden", "name": "Ward: Teahouse Garden", "kind": "state" },
+    { "id": "phase_ward_homes", "name": "Ward: Homes", "kind": "state" }
+  ]
 }
