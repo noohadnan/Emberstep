@@ -140,3 +140,6 @@ crashlytics-build.properties
 # Scorecard captures
 Assets/Captures/
 Assets/Captures.meta
+
+# Python cache from the ArtSource scripts
+__pycache__/
