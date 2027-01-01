@@ -142,7 +142,7 @@ namespace Emberstep
             if (_hornClip == null) _hornClip = SynthNightHorn();
             if (_cueSource == null) return;
             _cueSource.pitch = 1f;
-            _cueSource.PlayOneShot(_hornClip, AudioSynthManager.SfxVolume * 0.9f);
+            _cueSource.PlayOneShot(_hornClip, 0.9f);
         }
 
         /// <summary>Plays a large bronze temple bell (bonsho) with a long decay.</summary>
@@ -151,7 +151,7 @@ namespace Emberstep
             if (_bellClip == null) _bellClip = SynthDawnBell();
             if (_cueSource == null) return;
             _cueSource.pitch = 1f;
-            _cueSource.PlayOneShot(_bellClip, AudioSynthManager.SfxVolume * 0.95f);
+            _cueSource.PlayOneShot(_bellClip, 0.95f);
         }
 
         /// <summary>Plays a 3D demon cry from the fixed 12-source pool. Larger size makes it deeper.</summary>

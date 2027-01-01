@@ -395,6 +395,7 @@ namespace Emberstep
 
             PlaceMark(bestHit.point, bestHit.normal, bestHit.collider == _floorCollider, heavy);
             SpawnSplinters(bestHit.point, bestHit.normal, heavy);
+            MobVoices.Instance?.Play(bestHit.collider == _floorCollider ? TownSound.SwordOnStone : TownSound.SwordOnWood, bestHit.point, heavy ? 1.3f : 1f);
         }
 
         /// <summary>Immediately hides every active mark and splinter.</summary>

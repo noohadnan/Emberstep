@@ -93,6 +93,20 @@ namespace Emberstep
         /// <summary>Whoever the next attack should turn to and close in on.</summary>
         protected abstract Transform AimTarget(float reach);
 
+        /// <summary>The part of this body closest to somebody, and how thick it is there. Long bodies override it.</summary>
+        public virtual Vector3 NearestTo(Vector3 from, out float girth) { girth = BodyRadius; return transform.position; }
+
+        /// <summary>The flat way to the nearest part of a target.</summary>
+        protected Vector3 WayTo(Transform target, out float girth)
+        {
+            girth = BodyRadius;
+            Vector3 at = target.TryGetComponent<Fighter>(out var fighter) ? fighter.NearestTo(transform.position, out girth) : target.position;
+            return Vector3.ProjectOnPlane(at - transform.position, Vector3.up);
+        }
+
+        /// <summary>How far away a target is, counting a thick body as nearer.</summary>
+        protected float Gap(Transform target) => WayTo(target, out float girth).magnitude - girth + BodyRadius;
+
         protected virtual void Awake()
         {
             _cc = GetComponent<CharacterController>();
@@ -137,7 +151,7 @@ namespace Emberstep
             {
                 PhaseProgress = t;
                 float left = (1f - t) * windup;
-                if (left > 0.08f || windup < 0.2f) FaceToward(aim, 9f);
+                if (aim != null && (left > 0.08f || windup < 0.2f)) FaceDirection(WayTo(aim, out _), 9f);
                 WindupTick(m, left + contact);
                 yield return null;
             }
@@ -146,7 +160,7 @@ namespace Emberstep
             if (m.Heavy) AudioSynthManager.Instance?.PlayHeavySwingWhoosh(); else AudioSynthManager.Instance?.PlayLightSwing();
             Trails(true, m.Unblockable ? Palette.SlashHeavyEdge : m.Heavy ? Palette.SlashHeavyCore : Palette.SlashLight);
 
-            float gap = aim != null ? FlatDistance(aim) - BodyRadius : m.Range;
+            float gap = aim != null ? Gap(aim) - BodyRadius : m.Range;
             float travel = aim != null ? Mathf.Clamp(gap - m.Range * 0.6f, 0f, m.Lunge * 0.65f) : m.Lunge * 0.2f;
             int landed = 0;
             for (float t = 0f; t < 1f; t += Time.deltaTime / swing)
@@ -187,12 +201,13 @@ namespace Emberstep
 
         void Land(Move m)
         {
+            OnSwept(m);
             // Copied because a kill or a parry can change the list while it is being walked
             foreach (var target in Targets.ToArray())
             {
                 if (ReferenceEquals(target, this) || !target.CanBeStruck || !Opposes(target)) continue;
-                Vector3 to = Vector3.ProjectOnPlane(target.Body.position - transform.position, Vector3.up);
-                if (to.magnitude - BodyRadius > m.Range || Mathf.Abs(target.Body.position.y - transform.position.y) > 2.2f) continue;
+                Vector3 to = WayTo(target.Body, out float girth);
+                if (to.magnitude - girth > m.Range || Mathf.Abs(target.Body.position.y - transform.position.y) > 2.2f) continue;
                 if (to.magnitude > 0.9f && Vector3.Angle(transform.forward, to) > m.Arc) continue;
                 var strike = MakeStrike(m);
                 strike.By = this;
@@ -206,6 +221,8 @@ namespace Emberstep
         protected virtual bool Opposes(IStrikeTarget target) => true;
         protected virtual Strike MakeStrike(Move m) => new Strike { Damage = m.Damage, GuardDamage = m.GuardDamage, Heavy = m.Heavy, Unblockable = m.Unblockable };
         protected virtual void OnStrikeResolved(Move m, IStrikeTarget target, StrikeResult result) { }
+        /// <summary>The weapon has just passed through its arc, whether or not it met anybody.</summary>
+        protected virtual void OnSwept(Move m) { }
         protected virtual void WindupTick(Move m, float secondsToContact) { }
 
         // ---- Being struck --------------------------------------------------------------------------------------
@@ -277,6 +294,9 @@ namespace Emberstep
             GuardBroken = true;
             return true;
         }
+
+        /// <summary>Ends a broken guard at once.</summary>
+        protected void Steady() { GuardBroken = false; Guard = maxGuard; }
 
         protected virtual float StaggerSeconds => 1.2f;
 

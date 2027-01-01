@@ -41,12 +41,23 @@ namespace Emberstep
         [SerializeField] float battleFov = 50f;
         [SerializeField] float modeBlendSpeed = 6.5f;
 
+        [Header("Siege Camera")]
+        [SerializeField] float siegeRadius = 3.5f; // further back, to keep a whole ring of demons in view
+        [SerializeField] float siegeHeight = 1.62f;
+        [SerializeField] float siegeShoulder = 0.5f;
+        [SerializeField] float siegeFov = 57f;
+
+        [Header("Dragon Camera")]
+        [SerializeField] float dragonRadius = 6.4f; // she is as tall as a house
+        [SerializeField] float dragonHeight = 2.3f;
+        [SerializeField] float dragonFov = 64f;
+
         CinemachineCamera _cmCam;
         CinemachineRotationComposer _composer;
         float _yaw;
         float _pitch = 11f;
         float _distance = 3.0f;
-        float _battleBlend;
+        float _battleBlend, _siegeBlend, _dragonBlend;
         bool _wasPlaying;
         readonly RaycastHit[] _camHits = new RaycastHit[12];
 
@@ -139,6 +150,17 @@ namespace Emberstep
             float targetShoulder = Mathf.Lerp(exploreShoulder, battleShoulder, _battleBlend);
             float targetFov = Mathf.Lerp(exploreFov, battleFov, _battleBlend);
 
+            _siegeBlend = Mathf.Lerp(_siegeBlend, SiegeDirector.IsNight ? 1f : 0f, 1f - Mathf.Exp(-2.5f * dt));
+            targetRadius = Mathf.Lerp(targetRadius, siegeRadius, _siegeBlend);
+            targetHeight = Mathf.Lerp(targetHeight, siegeHeight, _siegeBlend);
+            targetShoulder = Mathf.Lerp(targetShoulder, siegeShoulder, _siegeBlend);
+            targetFov = Mathf.Lerp(targetFov, siegeFov, _siegeBlend);
+
+            _dragonBlend = Mathf.Lerp(_dragonBlend, SiegeDirector.Instance != null && SiegeDirector.Instance.Boss is FoxDragon ? 1f : 0f, 1f - Mathf.Exp(-2f * dt));
+            targetRadius = Mathf.Lerp(targetRadius, dragonRadius, _dragonBlend);
+            targetHeight = Mathf.Lerp(targetHeight, dragonHeight, _dragonBlend);
+            targetFov = Mathf.Lerp(targetFov, dragonFov, _dragonBlend);
+
             Vector3 focus = heroTarget.position;
             if (foe != null)
             {
@@ -167,6 +189,8 @@ namespace Emberstep
 
             Quaternion yawRot = Quaternion.Euler(0f, _yaw, 0f);
             Vector3 right = yawRot * Vector3.right;
+            // At night the hero is often fought back against a wall, so the shoulder offset stops short of it
+            if (_siegeBlend > 0.01f) targetShoulder = Mathf.Max(0f, RoomToward(heroTarget.position + Vector3.up * targetHeight, right, targetShoulder + 0.05f) - 0.05f);
             Vector3 desiredPos = focus + Vector3.up * targetHeight + right * targetShoulder;
             transform.position = Vector3.Lerp(transform.position, desiredPos, 1f - Mathf.Exp(-(inBattle ? 16f : 14f) * dt));
             transform.rotation = yawRot;
@@ -191,8 +215,27 @@ namespace Emberstep
             // Keep the camera out of tight alley walls, eaves, and stalls while ignoring fighters and passers-by
             Vector3 castOrigin = heroTarget.position + Vector3.up * targetHeight;
             Vector3 castDir = Quaternion.Euler(_pitch, _yaw, 0f) * Vector3.back;
-            int hitCount = Physics.SphereCastNonAlloc(castOrigin, 0.25f, castDir, _camHits, want, ~0, QueryTriggerInteraction.Ignore);
-            float closest = want;
+            float closest = RoomToward(castOrigin, castDir, want);
+            float nearest = 1.05f;
+            if (_siegeBlend > 0.01f)
+            {
+                closest = Mathf.Min(closest, RoomToward(castOrigin + right * targetShoulder, castDir, want));
+                nearest = 0.55f;
+            }
+            want = Mathf.Min(want, Mathf.Max(nearest, closest - 0.14f));
+
+            _distance = Mathf.Lerp(_distance, want, 1f - Mathf.Exp(-(want < _distance ? 16f : 5f) * dt));
+            orbit.Radius = _distance;
+            orbit.HorizontalAxis.Value = Mathf.DeltaAngle(0f, _yaw);
+            float wallLift = Mathf.Lerp(10f, 0f, Mathf.InverseLerp(1.05f, targetRadius, _distance));
+            orbit.VerticalAxis.Value = Mathf.Clamp(_pitch + wallLift, minPitch, maxPitch);
+        }
+
+        /// <summary>How far a small ball can travel before it meets something solid. Fighters and passers-by don't count.</summary>
+        float RoomToward(Vector3 from, Vector3 direction, float distance)
+        {
+            int hitCount = Physics.SphereCastNonAlloc(from, 0.25f, direction, _camHits, distance, ~0, QueryTriggerInteraction.Ignore);
+            float closest = distance;
             for (int i = 0; i < hitCount; i++)
             {
                 var col = _camHits[i].collider;
@@ -201,13 +244,7 @@ namespace Emberstep
                 if (tr.IsChildOf(heroTarget) || tr.GetComponentInParent<Fighter>() != null || tr.GetComponentInParent<Townsfolk>() != null) continue;
                 if (_camHits[i].distance < closest) closest = _camHits[i].distance;
             }
-            want = Mathf.Min(want, Mathf.Max(1.05f, closest - 0.14f));
-
-            _distance = Mathf.Lerp(_distance, want, 1f - Mathf.Exp(-(want < _distance ? 16f : 5f) * dt));
-            orbit.Radius = _distance;
-            orbit.HorizontalAxis.Value = Mathf.DeltaAngle(0f, _yaw);
-            float wallLift = Mathf.Lerp(10f, 0f, Mathf.InverseLerp(1.05f, targetRadius, _distance));
-            orbit.VerticalAxis.Value = Mathf.Clamp(_pitch + wallLift, minPitch, maxPitch);
+            return closest;
         }
     }
 }

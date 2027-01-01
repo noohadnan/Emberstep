@@ -257,6 +257,7 @@ namespace Emberstep
             else away.Normalize();
 
             SpawnShards(ref p, (away * 0.7f + swingDir * 0.3f).normalized, force);
+            MobVoices.Instance?.Play(p.kind == ShardKind.Pottery ? TownSound.PotBreak : p.kind == ShardKind.Cloth ? TownSound.ClothTear : TownSound.WoodBreak, p.center, p.size * 0.5f + 0.5f);
             Broke?.Invoke(p.center, p.size);
         }
 

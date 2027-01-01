@@ -10,7 +10,8 @@ namespace Emberstep
         Running,
         Paused,
         Won,
-        Lost
+        Lost,
+        Choosing // a blessing, at dawn: the town goes on but the hero stands still
     }
 
     /// <summary>Everything in a duel worth a sound, a spark or a word on screen.</summary>
@@ -42,6 +43,14 @@ namespace Emberstep
         public int DuelsWon { get; private set; }
         public int Parries { get; private set; }
 
+        /// <summary>True when this run is the Seven Nights mode instead of the sandbox.</summary>
+        public bool Siege { get; private set; }
+
+        /// <summary>True when the run picks up a saved one instead of starting on day 1.</summary>
+        public bool Resuming { get; private set; }
+
+        static bool _siegeAgain; // carries "try again" across the scene reload
+
         float _comboTimer;
 
         public event Action<RunState> StateChanged;
@@ -65,6 +74,18 @@ namespace Emberstep
             Instance = this;
             Time.timeScale = 1f;
             BestScore = PlayerPrefs.GetInt("Sandbox_BestDamage", 0);
+            gameObject.AddComponent<SiegeDirector>();
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => _siegeAgain = false;
+
+        System.Collections.IEnumerator Start()
+        {
+            if (!_siegeAgain) yield break;
+            _siegeAgain = false;
+            yield return null; // once everyone is listening
+            StartRun(siege: true);
         }
 
         void OnDestroy()
@@ -88,9 +109,11 @@ namespace Emberstep
             }
         }
 
-        public void StartRun()
+        public void StartRun(bool siege = false, bool resume = false)
         {
             if (State != RunState.Ready) return;
+            Siege = siege;
+            Resuming = siege && resume;
             TotalHits = 0;
             ComboCount = 0;
             TotalDamage = 0;
@@ -121,6 +144,16 @@ namespace Emberstep
             SetState(RunState.Running);
         }
 
+        public void BeginChoice()
+        {
+            if (State == RunState.Running) SetState(RunState.Choosing);
+        }
+
+        public void EndChoice()
+        {
+            if (State == RunState.Choosing) SetState(RunState.Running);
+        }
+
         public void RecordDummyHit(Vector3 worldPos, int damage, bool isHeavy)
         {
             if (State != RunState.Running) return;
@@ -130,7 +163,7 @@ namespace Emberstep
             if (ComboCount > BestCombo) BestCombo = ComboCount;
             LastHitDamage = damage;
             TotalDamage += damage;
-            if (TotalDamage > BestScore)
+            if (!Siege && TotalDamage > BestScore) // the record belongs to the sandbox
             {
                 BestScore = TotalDamage;
                 PlayerPrefs.SetInt("Sandbox_BestDamage", BestScore);
@@ -209,6 +242,7 @@ namespace Emberstep
 
         public void RestartRun()
         {
+            _siegeAgain = Siege;
             Time.timeScale = 1f;
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }

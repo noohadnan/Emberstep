@@ -43,6 +43,8 @@ namespace Emberstep
         float _wantUntil, _rollCooldownTimer, _lastBlockPress = -9f, _blockPressedAt = -9f, _lastFight = -99f, _chainUntil;
         int _chain, _swapTo;
         bool _blockHeld, _dodgedStrike, _finishing;
+        float _answerUntil;                               // blows hit harder until then, after a parry
+        readonly System.Collections.Generic.List<string> _blessings = new();
         IStrikeTarget _lock;
 
         public Vector2 LookInput { get; private set; }
@@ -52,6 +54,13 @@ namespace Emberstep
         public int Flasks { get; private set; }
         public Transform LockTarget => _lock != null && _lock.CanBeStruck ? _lock.Body : null;
         public static PlayerController3D Hero { get; private set; }
+        public Fighter LastStruckBy { get; private set; }
+        /// <summary>The blessings taken this run, oldest first.</summary>
+        public System.Collections.Generic.IReadOnlyList<string> Blessings => _blessings;
+        /// <summary>The dragon fills half a street, so she can be watched from much further off.</summary>
+        static float LockReach => Dragon != null ? 40f : LockRange;
+        static FoxDragon Dragon => SiegeDirector.Instance != null ? SiegeDirector.Instance.Boss as FoxDragon : null;
+        bool Has(string blessing) => _blessings.Contains(blessing);
 
         protected override void Awake()
         {
@@ -129,7 +138,7 @@ namespace Emberstep
 
         public void SelectWeapon(int slot)
         {
-            if (slot < 0 || slot >= Armory.All.Length || Armory.All[slot] == Weapon) return;
+            if (!Playing || slot < 0 || slot >= Armory.All.Length || Armory.All[slot] == Weapon) return;
             _swapTo = slot;
             Ask(Want.Swap);
         }
@@ -160,7 +169,7 @@ namespace Emberstep
         public void ToggleLock()
         {
             if (!Playing) return;
-            _lock = LockTarget != null ? null : FindTarget(LockRange, 180f);
+            _lock = LockTarget != null ? null : FindTarget(LockReach, 180f);
         }
 
         // ---- Choosing actions ----------------------------------------------------------------------------------
@@ -169,6 +178,7 @@ namespace Emberstep
         bool Committed => Attacking && (Phase == StrikePhase.Swing || (CurrentMove != null && CurrentMove.Armored && Phase == StrikePhase.Windup));
 
         const float DodgeCost = 16f, Winded = 6f;
+        float DodgeTires => Has("wind") ? DodgeCost * 0.5f : DodgeCost;
         static float Cost(Move m) => (m.Heavy ? 17f : 8f);
 
         bool TryPerform(Want want)
@@ -188,7 +198,7 @@ namespace Emberstep
                     if (CurrentAction == HeroActionState.Jump) { Begin(Plunge()); return true; }
                     if (!open) return false;
                     _chain = -1;
-                    if (_lock is Fighter foe && foe.GuardBroken && foe.CanBeStruck && FlatDistance(foe.Body) < 4.5f || FindBroken(out foe))
+                    if (_lock is Fighter foe && foe.GuardBroken && foe.CanBeStruck && Gap(foe.Body) < 4.5f || FindBroken(out foe))
                     {
                         _lock = foe;
                         _finishing = true;
@@ -283,20 +293,21 @@ namespace Emberstep
             if (CurrentAction == HeroActionState.Block) _lastFight = Time.time;
 
             Transform target = LockTarget;
-            if (_lock != null && (target == null || FlatDistance(target) > LockRange + 4f)) { _lock = null; target = null; }
+            if (_lock != null && (target == null || FlatDistance(target) > LockReach + 4f)) { _lock = null; target = null; }
 
             Vector3 dir = GetCameraRelativeDirection(_moveInput);
+            bool fleeing = target != null && Dragon != null && Gap(target) > 4f && dir.sqrMagnitude > 0.01f; // her fire has to be outrun, even while watching her
             float speed = CurrentAction switch
             {
                 HeroActionState.Block => 1.5f,
                 HeroActionState.Heal => 1.2f,
-                HeroActionState.Idle or HeroActionState.Run or HeroActionState.Jump => target != null ? lockedSpeed : moveSpeed,
+                HeroActionState.Idle or HeroActionState.Run or HeroActionState.Jump => target != null && !fleeing ? lockedSpeed : moveSpeed,
                 _ => 0f
             };
             Vector3 wish = dir * speed;
             if (speed > 0f)
             {
-                if (target != null) FaceToward(target, turnSpeed);
+                if (target != null && !fleeing) FaceToward(target, turnSpeed);
                 else if (dir.sqrMagnitude > 0.01f) FaceDirection(dir, turnSpeed);
             }
             Motor(wish);
@@ -337,9 +348,9 @@ namespace Emberstep
             foreach (var t in Targets)
             {
                 if (ReferenceEquals(t, this) || !t.CanBeStruck) continue;
-                Vector3 to = Vector3.ProjectOnPlane(t.Body.position - transform.position, Vector3.up);
+                Vector3 to = WayTo(t.Body, out float girth);
                 float angle = Vector3.Angle(look, to);
-                if (to.magnitude > reach || (angle > halfAngle && to.magnitude > 1f)) continue;
+                if (to.magnitude - girth > reach || (angle > halfAngle && to.magnitude > 1f)) continue;
                 float score = to.magnitude + angle * 0.03f + (t is Fighter ? 0f : 4f);
                 if (score < bestScore) { bestScore = score; best = t; }
             }
@@ -349,19 +360,38 @@ namespace Emberstep
         bool FindBroken(out Fighter foe)
         {
             foreach (var t in Targets)
-                if (t is Fighter f && f != this && f.GuardBroken && f.CanBeStruck && FlatDistance(f.Body) < 4.5f) { foe = f; return true; }
+                if (t is Fighter f && f != this && f.GuardBroken && f.CanBeStruck && Gap(f.Body) < 4.5f) { foe = f; return true; }
             foe = null;
             return false;
         }
 
         // ---- Results -------------------------------------------------------------------------------------------
 
-        void GainEmber(float amount) => Ember = Mathf.Min(100f, Ember + amount);
+        void GainEmber(float amount) => Ember = Mathf.Min(100f, Ember + (Has("ember") ? amount * 1.5f : amount));
+
+        protected override Strike MakeStrike(Move m)
+        {
+            var strike = base.MakeStrike(m);
+            float harder = (Has("edge") ? 1.15f : 1f) * (Time.time < _answerUntil ? 1.6f : 1f);
+            strike.Damage = Mathf.RoundToInt(strike.Damage * harder);
+            return strike;
+        }
+
+        /// <summary>The blade marks walls, smashes loose things in the street and frightens whoever is standing there.</summary>
+        protected override void OnSwept(Move m)
+        {
+            Vector3 at = transform.position, ahead = transform.forward;
+            float reach = Mathf.Min(m.Range, 4.5f); // the blade itself, not the wave some arts send out
+            BreakableProps.Instance?.Strike(at, ahead, reach, m.Arc, m.Heavy ? 1.8f : 1f);
+            SwordMarks.Instance?.Cut(at, m.Slam ? (ahead + Vector3.down * 0.45f).normalized : ahead, reach, m.Arc, m.Heavy);
+            VillagerReactions.Instance?.Alarm(at, ahead, reach, m.Heavy);
+        }
 
         protected override void OnStrikeResolved(Move m, IStrikeTarget target, StrikeResult result)
         {
             if (result == StrikeResult.Hit || result == StrikeResult.Killed) GainEmber(m.Armored ? 0f : (m.Heavy ? 9f : 5f) / m.Hits);
             else if (result == StrikeResult.Blocked) GainEmber(2f / m.Hits);
+            if (result == StrikeResult.Killed && Has("tithe")) Health = Mathf.Min(maxHealth, Health + 5f);
             if (_finishing && (result == StrikeResult.Hit || result == StrikeResult.Killed)) FeelAndVfxManager.Instance?.SlowMotion(0.35f, 0.22f);
         }
 
@@ -376,6 +406,7 @@ namespace Emberstep
         {
             if (how != Defence.Parry) return;
             GainEmber(16f);
+            if (Has("counter")) _answerUntil = Time.time + 2f;
             _lastBlockPress = -9f; // a clean parry earns the full window for the next hit of the string
         }
 
@@ -389,6 +420,7 @@ namespace Emberstep
 
         protected override void OnHurt(in Strike strike)
         {
+            LastStruckBy = strike.By;
             _lastFight = Time.time;
             GameLoop.Instance.Notify(CombatMoment.Hurt, Chest);
             if (Health <= 0f || (Attacking && CurrentMove != null && CurrentMove.Armored)) return;
@@ -407,6 +439,7 @@ namespace Emberstep
         {
             GameLoop.Instance.Notify(CombatMoment.HeroFell, Chest);
             yield return new WaitForSeconds(2.2f);
+            if (GameLoop.Instance.Siege) { GameLoop.Instance.Lose(); yield break; } // there is no getting up again
             GameLoop.Instance.EndDuel(false);
             Refresh();
             Teleport(_home, _homeRotation);
@@ -433,13 +466,62 @@ namespace Emberstep
             Health = Mathf.Min(maxHealth, Health + 40f);
         }
 
+        float _scorched;
+
+        /// <summary>Burning ground: no blow that could be parried, only health lost while standing in it.</summary>
+        public void Scorch(Fighter by, float amount)
+        {
+            if (!CanBeStruck || Invulnerable) return;
+            Health = Mathf.Max(0f, Health - amount);
+            LastStruckBy = by;
+            _scorched += amount;
+            if (_scorched > 4f) { _scorched = 0f; GameLoop.Instance.Notify(CombatMoment.Hurt, Chest); }
+            if (Health <= 0f) OnKilled();
+        }
+
+        /// <summary>What the offerings of the last day give.</summary>
+        public void TakeFlask() => Flasks++;
+        public void FillEmber() => Ember = 100f;
+
+        /// <summary>Surviving a night heals every wound and refills the flasks.</summary>
+        public void RestAtDawn()
+        {
+            Flasks = maxFlasks;
+            Health = maxHealth;
+        }
+
+        /// <summary>Takes a blessing for the rest of the run. The hero is made anew for the next one, so nothing has to be undone.</summary>
+        public void Bless(string id)
+        {
+            if (Has(id) || Blessing.Find(id) == null) return;
+            _blessings.Add(id);
+            switch (id)
+            {
+                case "reflex": parryWindow *= 1.5f; mashedParryWindow *= 1.5f; break;
+                case "flask": maxFlasks++; Flasks++; break;
+                case "heart": maxHealth *= 1.25f; Health = maxHealth; break;
+                case "breath": guardRegen *= 1.4f; break;
+                case "wind": moveSpeed *= 1.15f; lockedSpeed *= 1.15f; break;
+            }
+        }
+
+        /// <summary>Takes up a saved run as it was that morning.</summary>
+        public void Resume(SiegeProgress saved)
+        {
+            foreach (string id in saved.blessings) Bless(id);
+            Health = Mathf.Clamp(saved.health, 1f, maxHealth);
+            Flasks = Mathf.Min(saved.flasks, maxFlasks);
+            Ember = Mathf.Min(saved.ember, 100f);
+            Equip(Armory.All[saved.weapon]);
+        }
+
         // ---- Actions -------------------------------------------------------------------------------------------
 
         IEnumerator Sidestep()
         {
             CurrentAction = HeroActionState.Step;
             ActionSeconds = stepDuration;
-            Exert(DodgeCost);
+            Exert(DodgeTires);
             _lastFight = Time.time;
             AudioSynthManager.Instance?.PlayDodgeRoll();
             FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
@@ -461,7 +543,7 @@ namespace Emberstep
         {
             CurrentAction = HeroActionState.Roll;
             ActionSeconds = rollDuration;
-            Exert(DodgeCost);
+            Exert(DodgeTires);
             AudioSynthManager.Instance?.PlayDodgeRoll();
             FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
             Vector3 dir = GetCameraRelativeDirection(_moveInput);

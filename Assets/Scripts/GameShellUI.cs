@@ -21,6 +21,8 @@ namespace Emberstep
         GameObject _titlePanel;
         GameObject _hudPanel;
         GameObject _pausePanel;
+        GameObject _resultPanel, _resetButton;
+        TextMeshProUGUI _resultTitle, _resultText, _restartLabel;
         GameObject _touchRoot;
         Image _fadeOverlay;
 
@@ -34,7 +36,13 @@ namespace Emberstep
 
         Image _healthFill, _guardFill, _emberFill, _foeHealthFill, _foeGuardFill;
         TextMeshProUGUI _flaskText, _artText, _foeName, _callout;
-        GameObject _foeBar;
+        GameObject _foeBar, _foeMarks, _nightRow, _choicePanel;
+        readonly Image[] _moons = new Image[7];
+        readonly Button[] _gifts = new Button[3];
+        readonly TextMeshProUGUI[] _giftNames = new TextMeshProUGUI[3], _giftTexts = new TextMeshProUGUI[3];
+        readonly Image[] _giftBands = new Image[3];
+        TextMeshProUGUI _choiceTitle, _choiceOwned, _pauseOwned;
+        float _choiceOpenAt;
         readonly Image[] _weaponSlots = new Image[Armory.All.Length];
         SpriteRenderer _lockMark;
         float _calloutUntil;
@@ -79,6 +87,7 @@ namespace Emberstep
                 GameLoop.Instance.ScoreChanged += OnScoreChanged;
                 GameLoop.Instance.DummyHit += OnDummyHit;
                 GameLoop.Instance.Moment += OnMoment;
+                if (SiegeDirector.Instance != null) SiegeDirector.Instance.Announced += OnAnnounced;
                 ApplyStateImmediate(GameLoop.Instance.State);
             }
         }
@@ -92,6 +101,7 @@ namespace Emberstep
                 GameLoop.Instance.DummyHit -= OnDummyHit;
                 GameLoop.Instance.Moment -= OnMoment;
             }
+            if (SiegeDirector.Instance != null) SiegeDirector.Instance.Announced -= OnAnnounced;
             if (Instance == this) Instance = null;
         }
 
@@ -112,6 +122,7 @@ namespace Emberstep
                 _comboBarFill.fillAmount = _displayedBarFill;
             }
             RefreshVitals();
+            RefreshChoice();
         }
 
         void RefreshVitals()
@@ -141,13 +152,24 @@ namespace Emberstep
                 _weaponSlots[i].color = Armory.All[i] == hero.Weapon ? Palette.RoofRedDark : Palette.WithAlpha(Palette.UiPanelElevated, 0.80f);
 
             var foe = GameLoop.Instance != null ? GameLoop.Instance.Duelist as Duelist3D : null;
-            if (_foeBar.activeSelf != (foe != null)) _foeBar.SetActive(foe != null);
+            var boss = SiegeDirector.Instance != null ? SiegeDirector.Instance.Boss : null;
+            bool named = foe != null || boss != null;
+            if (_foeBar.activeSelf != named) _foeBar.SetActive(named);
             if (foe != null)
             {
                 _foeName.text = foe.Title;
+                _foeMarks.SetActive(false);
                 Slide(_foeHealthFill, foe.HealthFraction);
                 Slide(_foeGuardFill, foe.GuardFraction);
                 _foeGuardFill.color = foe.GuardBroken ? Palette.SlashHeavyEdge : Palette.UiAccent;
+            }
+            else if (boss != null)
+            {
+                _foeName.text = boss.Kind.Name;
+                _foeMarks.SetActive(boss is FoxDragon);
+                Slide(_foeHealthFill, boss.HealthFraction);
+                Slide(_foeGuardFill, boss.GuardFraction);
+                _foeGuardFill.color = boss.GuardBroken ? Palette.SlashHeavyEdge : Palette.UiAccent;
             }
             float left = _calloutUntil - Time.unscaledTime;
             _callout.color = Palette.WithAlpha(_calloutColor, Mathf.Clamp01(left * 3f));
@@ -159,6 +181,8 @@ namespace Emberstep
         {
             if (_compassBar != null && _compassBar.activeSelf == inDuel)
                 _compassBar.SetActive(!inDuel);
+
+            if (GameLoop.Instance.Siege) RefreshSiege();
 
             var (district, subtitle) = GetDistrict(heroPos);
             if (district != _currentDistrict)
@@ -198,6 +222,33 @@ namespace Emberstep
             }
         }
 
+        void RefreshSiege()
+        {
+            var siege = SiegeDirector.Instance;
+            bool night = siege.Phase == SiegePhase.Night;
+            for (int i = 0; i < _moons.Length; i++)
+            {
+                bool dark = siege.Phase == SiegePhase.Night || siege.Phase == SiegePhase.Dusk, past = i + 1 < siege.Night || i + 1 == siege.Night && siege.Phase == SiegePhase.Dawn, now = i + 1 == siege.Night && !past;
+                _moons[i].color = past ? Palette.LanternCore : now && dark ? Color.Lerp(Palette.RoofRedDark, Palette.SlashHeavyCore, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 4f)) : now ? Palette.UiTextSecondary : Palette.WithAlpha(Palette.UiTextSecondary, 0.22f);
+                _moons[i].rectTransform.localScale = Vector3.one * (now ? 1.3f : 1f);
+            }
+            _comboText.text = siege.Phase == SiegePhase.Day ? $"DAY {siege.Night}" : $"NIGHT {siege.Night}";
+            int left = Mathf.CeilToInt(siege.SecondsToDusk);
+            _damageText.text = night ? $"DEMONS LEFT  {siege.DemonsLeft}" : siege.Phase == SiegePhase.Day ? $"DUSK IN  {left / 60}:{left % 60:00}" : "";
+            _lastHitText.text = night ? $"WAVE {siege.Wave} OF {siege.Waves}" : siege.Phase == SiegePhase.Day ? "PRESS N TO BRING THE NIGHT" : "";
+            if (siege.Night != siege.LastNight) return;
+            if (siege.Phase == SiegePhase.Day) _lastHitText.text = $"OFFERINGS  {siege.Offerings.Found} OF {siege.Offerings.Count}\nN BRINGS THE NIGHT";
+            else if (night && siege.Boss is FoxDragon dragon)
+            {
+                _damageText.text = $"STAGE {dragon.Stage} OF {FoxDragon.Stages}";
+                Vector3 way = dragon.transform.position - PlayerController3D.Hero.transform.position;
+                _lastHitText.text = dragon.Waiting.HasValue ? $"FOLLOW HER  ·  {way.magnitude:0} M {CompassHeading(Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg)}" : "STRIKE WHEN SHE CATCHES HER BREATH";
+            }
+            else if (night) { _damageText.text = ""; _lastHitText.text = ""; }
+        }
+
+        void OnAnnounced(string text, float seconds) => Call(text, Palette.UiAccent, seconds);
+
         static string CompassHeading(float yawDeg)
         {
             string[] dirs = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
@@ -225,7 +276,7 @@ namespace Emberstep
                 case CombatMoment.Peril: Call("DODGE", Palette.RoofRedLight); break;
                 case CombatMoment.GuardBreak:
                     var foe = GameLoop.Instance.Duelist;
-                    bool theirs = foe != null && foe.GuardFraction <= 0f;
+                    bool theirs = GameLoop.Instance.Siege ? PlayerController3D.Hero.GuardFraction > 0f : foe != null && foe.GuardFraction <= 0f;
                     Call(theirs ? "GUARD BROKEN  ·  HEAVY TO FINISH" : "GUARD BROKEN", Palette.UiAccent);
                     break;
                 case CombatMoment.HeroFell: Call("YOU FELL", Palette.RoofRedLight, 2.2f); break;
@@ -266,6 +317,15 @@ namespace Emberstep
             if (_titlePanel != null) _titlePanel.SetActive(state == RunState.Ready);
             if (_hudPanel != null) _hudPanel.SetActive(state == RunState.Running);
             if (_pausePanel != null) _pausePanel.SetActive(state == RunState.Paused);
+            bool siege = GameLoop.Instance != null && GameLoop.Instance.Siege;
+            _resetButton.SetActive(!siege);
+            _nightRow.SetActive(siege);
+            _choicePanel.SetActive(state == RunState.Choosing);
+            if (state == RunState.Choosing) ShowChoice();
+            _pauseOwned.text = siege ? OwnedBlessings() : "";
+            _restartLabel.text = siege ? "START OVER" : "RELOAD SANDBOX";
+            _resultPanel.SetActive(state == RunState.Won || state == RunState.Lost);
+            if (_resultPanel.activeSelf) ShowResult(state == RunState.Won);
             RefreshHudNumbers();
         }
 
@@ -279,7 +339,7 @@ namespace Emberstep
 
         void RefreshHudNumbers()
         {
-            if (GameLoop.Instance == null) return;
+            if (GameLoop.Instance == null || GameLoop.Instance.Siege) return; // RefreshSiege writes the card
             if (_comboText != null) _comboText.text = $"COMBO  x{GameLoop.Instance.ComboCount}";
             if (_damageText != null) _damageText.text = $"DAMAGE  {GameLoop.Instance.TotalDamage}";
             if (_lastHitText != null) _lastHitText.text = GameLoop.Instance.LastHitDamage > 0 ? $"LAST HIT  {GameLoop.Instance.LastHitDamage}" : "RONIN WAITS BY THE GATE";
@@ -311,6 +371,8 @@ namespace Emberstep
             BuildTitlePanel(safeGo.transform);
             BuildHudPanel(safeGo.transform);
             BuildPausePanel(safeGo.transform);
+            BuildResultPanel(safeGo.transform);
+            BuildChoicePanel(safeGo.transform);
 
             // Full-bleed fade overlay OUTSIDE SafeAreaRoot
             var fadeGo = CreateRect("FadeOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
@@ -349,6 +411,25 @@ namespace Emberstep
             {
                 AudioSynthManager.Instance?.PlayUiClick();
                 GameLoop.Instance?.StartRun();
+            });
+
+            var siegeBtn = CreateStyledButton("SevenNightsButton", _titlePanel.transform, "SEVEN NIGHTS", new Vector2(0.5f, 0.25f), new Vector2(440f, 76f), Palette.UiPanelElevated, Palette.UiAccent);
+            siegeBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -96f);
+            siegeBtn.GetComponentInChildren<TextMeshProUGUI>().characterSpacing = 4f;
+            siegeBtn.onClick.AddListener(() =>
+            {
+                AudioSynthManager.Instance?.PlayUiClick();
+                GameLoop.Instance?.StartRun(siege: true, resume: SiegeSave.HasRun);
+            });
+
+            if (!SiegeSave.TryLoad(out var saved)) return;
+            siegeBtn.GetComponentInChildren<TextMeshProUGUI>().text = $"CONTINUE  ·  DAY {saved.day}";
+            var newBtn = CreateStyledButton("NewRunButton", _titlePanel.transform, "NEW SEVEN NIGHTS", new Vector2(0.5f, 0.25f), new Vector2(440f, 52f), Palette.UiPanel, Palette.UiTextSecondary);
+            newBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -170f);
+            newBtn.onClick.AddListener(() =>
+            {
+                AudioSynthManager.Instance?.PlayUiClick();
+                GameLoop.Instance?.StartRun(siege: true);
             });
         }
 
@@ -391,6 +472,16 @@ namespace Emberstep
             _comboBarFill.color = Palette.SlashHeavyCore;
             _comboBarFill.raycastTarget = false;
 
+            // Seven Nights: one moon for each night, gold once it is behind you
+            _nightRow = CreatePanel("NightRow", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(-166f, -286f), new Vector2(266f, 40f), Palette.WithAlpha(Palette.UiPanel, 0.86f)).gameObject;
+            for (int i = 0; i < _moons.Length; i++)
+            {
+                _moons[i] = CreateRect("Moon" + (i + 1), _nightRow.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2((i - 3) * 34f, 0f), new Vector2(18f, 18f)).AddComponent<Image>();
+                _moons[i].sprite = SpriteFactory.UiCircle;
+                _moons[i].raycastTarget = false;
+            }
+            _nightRow.SetActive(false);
+
             // Bottom-center controls legend (never overlaps top-left stats or top-right buttons)
             var controlsBar = CreateRect("ControlsLegend", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(1740f, 40f));
             var cbImg = controlsBar.AddComponent<Image>();
@@ -405,6 +496,7 @@ namespace Emberstep
 
             // Top-right Reset + Pause buttons (always visible on desktop & mobile)
             var resetBtn = CreateStyledButton("ResetButton", _hudPanel.transform, "RESET", new Vector2(1f, 1f), new Vector2(126f, 52f), Palette.UiPanelElevated, Palette.UiTextPrimary);
+            _resetButton = resetBtn.gameObject;
             resetBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-236f, -82f);
             resetBtn.onClick.AddListener(() =>
             {
@@ -451,6 +543,9 @@ namespace Emberstep
             Place(_foeName.rectTransform, new Vector2(0f, 20f), new Vector2(640f, 26f));
             _foeHealthFill = CreateBar("DuelistHealth", _foeBar.transform, new Vector2(0f, -6f), new Vector2(640f, 16f), Palette.RoofRedLight);
             _foeGuardFill = CreateBar("DuelistGuard", _foeBar.transform, new Vector2(0f, -24f), new Vector2(640f, 9f), Palette.UiAccent);
+            _foeMarks = CreateRect("StageMarks", _foeBar.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -6f), new Vector2(636f, 16f));
+            for (int i = 1; i < FoxDragon.Stages; i++) // where the dragon changes
+                CreatePanel("Mark" + i, _foeMarks.transform, new Vector2(i / (float)FoxDragon.Stages, 0.5f), Vector2.zero, new Vector2(4f, 20f), Palette.UiTextPrimary);
             _foeBar.SetActive(false);
 
             _callout = CreateText("Callout", parent, "", 30, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
@@ -582,6 +677,9 @@ namespace Emberstep
             var hdr = CreateText("PauseHeader", card.transform, "PAUSED", 42, FontStyles.Bold, Palette.UiAccent, TextAlignmentOptions.Center);
             SetAnchored(hdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -84f), new Vector2(-20f, -20f));
 
+            _pauseOwned = CreateText("PauseBlessings", card.transform, "", 15, FontStyles.Bold, Palette.UiTextSecondary, TextAlignmentOptions.Center);
+            Place(_pauseOwned.rectTransform, new Vector2(0f, 148f), new Vector2(500f, 44f));
+
             // Music & SFX Sliders
             CreateVolumeSlider(card.transform, "MUSIC", new Vector2(0f, 95f), AudioSynthManager.MusicVolume, AudioSynthManager.SetMusicVolume);
             CreateVolumeSlider(card.transform, "SFX", new Vector2(0f, 25f), AudioSynthManager.SfxVolume, AudioSynthManager.SetSfxVolume);
@@ -591,12 +689,129 @@ namespace Emberstep
             resumeBtn.onClick.AddListener(() => { AudioSynthManager.Instance?.PlayUiClick(); GameLoop.Instance?.ResumeRun(); });
 
             var restartBtn = CreateStyledButton("RestartButton", card.transform, "RELOAD SANDBOX", new Vector2(0.5f, 0.5f), new Vector2(320f, 58f), Palette.UiPanelElevated, Palette.UiTextPrimary);
+            _restartLabel = restartBtn.GetComponentInChildren<TextMeshProUGUI>();
             restartBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -135f);
             restartBtn.onClick.AddListener(() => { AudioSynthManager.Instance?.PlayUiClick(); GameLoop.Instance?.RestartRun(); });
 
             var titleBtn = CreateStyledButton("TitleButton", card.transform, "TITLE SCREEN", new Vector2(0.5f, 0.5f), new Vector2(320f, 58f), Palette.RoofRedDark, Palette.UiTextPrimary);
             titleBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -205f);
             titleBtn.onClick.AddListener(() => { AudioSynthManager.Instance?.PlayUiClick(); GameLoop.Instance?.ReturnToTitle(); });
+        }
+
+        /// <summary>Three blessings side by side, to choose one at dawn.</summary>
+        void BuildChoicePanel(Transform parent)
+        {
+            _choicePanel = CreateRect("ChoicePanel", parent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var dim = CreateRect("ChoiceDim", _choicePanel.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero).AddComponent<Image>();
+            dim.sprite = SpriteFactory.UiBox;
+            dim.color = Palette.WithAlpha(Palette.ShadowDark, 0.50f);
+            _choiceTitle = CreateText("ChoiceTitle", _choicePanel.transform, "", 44, FontStyles.Bold, Palette.UiAccent, TextAlignmentOptions.Center);
+            _choiceTitle.characterSpacing = 6f;
+            Place(_choiceTitle.rectTransform, new Vector2(0f, 330f), new Vector2(1400f, 60f));
+            var sub = CreateText("ChoiceSubtitle", _choicePanel.transform, "CHOOSE ONE BLESSING. IT STAYS WITH YOU UNTIL THE END", 20, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            Place(sub.rectTransform, new Vector2(0f, 280f), new Vector2(1400f, 30f));
+            for (int i = 0; i < _gifts.Length; i++)
+            {
+                int slot = i;
+                var btn = _gifts[i] = CreateStyledButton("Blessing" + (i + 1), _choicePanel.transform, (i + 1).ToString(), new Vector2(0.5f, 0.5f), new Vector2(380f, 340f), Palette.UiPanel, Palette.UiTextSecondary);
+                btn.GetComponent<RectTransform>().anchoredPosition = new Vector2((i - 1) * 420f, 50f);
+                var colors = btn.colors;
+                colors.selectedColor = Palette.BuildingTrim;
+                colors.disabledColor = colors.normalColor; // only for the first moment, so it shouldn't look switched off
+                btn.colors = colors;
+                var key = btn.GetComponentInChildren<TextMeshProUGUI>();
+                Place(key.rectTransform, new Vector2(0f, -140f), new Vector2(60f, 30f));
+                _giftBands[i] = CreatePanel("Band", btn.transform, new Vector2(0.5f, 1f), new Vector2(0f, -8f), new Vector2(380f, 16f), Color.white).GetComponent<Image>();
+                _giftNames[i] = CreateText("Name", btn.transform, "", 28, FontStyles.Bold, Palette.UiAccent, TextAlignmentOptions.Center);
+                Place(_giftNames[i].rectTransform, new Vector2(0f, 95f), new Vector2(350f, 44f));
+                _giftTexts[i] = CreateText("Text", btn.transform, "", 22, FontStyles.Normal, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+                Place(_giftTexts[i].rectTransform, new Vector2(0f, -15f), new Vector2(320f, 160f));
+                btn.onClick.AddListener(() => Pick(slot));
+            }
+            _choiceOwned = CreateText("ChoiceOwned", _choicePanel.transform, "", 18, FontStyles.Bold, Palette.UiTextSecondary, TextAlignmentOptions.Center);
+            Place(_choiceOwned.rectTransform, new Vector2(0f, -190f), new Vector2(1400f, 60f));
+            _choicePanel.SetActive(false);
+        }
+
+        void ShowChoice()
+        {
+            var siege = SiegeDirector.Instance;
+            int left = siege.LastNight - siege.Night + 1;
+            _choiceTitle.text = left == 1 ? "ONE NIGHT REMAINS" : $"{left} NIGHTS REMAIN";
+            for (int i = 0; i < _gifts.Length; i++)
+            {
+                bool there = i < siege.Offer.Length;
+                _gifts[i].gameObject.SetActive(there);
+                _gifts[i].interactable = false;
+                if (!there) continue;
+                _giftNames[i].text = siege.Offer[i].Name;
+                _giftTexts[i].text = siege.Offer[i].Text;
+                _giftBands[i].color = siege.Offer[i].Color;
+            }
+            _choiceOwned.text = OwnedBlessings();
+            _choiceOpenAt = Time.unscaledTime + 0.6f; // a button still held from the fight must not choose
+        }
+
+        static string OwnedBlessings()
+        {
+            var hero = PlayerController3D.Hero;
+            if (hero == null || hero.Blessings.Count == 0) return "";
+            var names = new string[hero.Blessings.Count];
+            for (int i = 0; i < names.Length; i++) names[i] = Blessing.Find(hero.Blessings[i]).Name;
+            return "YOURS:  " + string.Join("  ·  ", names);
+        }
+
+        void RefreshChoice()
+        {
+            if (!_choicePanel.activeSelf || Time.unscaledTime < _choiceOpenAt) return;
+            if (!_gifts[0].interactable)
+            {
+                foreach (var gift in _gifts) gift.interactable = true;
+                if (UnityEngine.InputSystem.Gamepad.current != null) UnityEngine.EventSystems.EventSystem.current?.SetSelectedGameObject(_gifts[0].gameObject);
+            }
+            var keys = UnityEngine.InputSystem.Keyboard.current;
+            if (keys == null) return;
+            if (keys.digit1Key.wasPressedThisFrame) Pick(0);
+            else if (keys.digit2Key.wasPressedThisFrame) Pick(1);
+            else if (keys.digit3Key.wasPressedThisFrame) Pick(2);
+        }
+
+        void Pick(int slot)
+        {
+            var siege = SiegeDirector.Instance;
+            if (GameLoop.Instance.State != RunState.Choosing || !_choicePanel.activeSelf || Time.unscaledTime < _choiceOpenAt || slot >= siege.Offer.Length) return;
+            AudioSynthManager.Instance?.PlayUiClick();
+            siege.Choose(siege.Offer[slot]);
+        }
+
+        /// <summary>The end of a Seven Nights run, won or lost.</summary>
+        void BuildResultPanel(Transform parent)
+        {
+            _resultPanel = CreateRect("ResultPanel", parent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var dimImg = CreateRect("ResultDim", _resultPanel.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero).AddComponent<Image>();
+            dimImg.sprite = SpriteFactory.UiBox;
+            dimImg.color = Palette.WithAlpha(Palette.ShadowDark, 0.62f);
+
+            var card = CreatePanel("ResultCard", _resultPanel.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(640f, 420f), Palette.UiPanel).transform;
+            _resultTitle = CreateText("ResultTitle", card, "", 46, FontStyles.Bold, Palette.UiAccent, TextAlignmentOptions.Center);
+            SetAnchored(_resultTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -110f), new Vector2(-20f, -36f));
+            _resultText = CreateText("ResultText", card, "", 22, FontStyles.Bold, Palette.UiTextSecondary, TextAlignmentOptions.Center);
+            SetAnchored(_resultText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -190f), new Vector2(-20f, -120f));
+
+            var againBtn = CreateStyledButton("AgainButton", card, "TRY AGAIN", new Vector2(0.5f, 0.5f), new Vector2(320f, 58f), Palette.RoofRedDark, Palette.UiTextPrimary);
+            againBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -50f);
+            againBtn.onClick.AddListener(() => { AudioSynthManager.Instance?.PlayUiClick(); GameLoop.Instance?.RestartRun(); });
+            var titleBtn = CreateStyledButton("ResultTitleButton", card, "TITLE SCREEN", new Vector2(0.5f, 0.5f), new Vector2(320f, 58f), Palette.UiPanelElevated, Palette.UiTextPrimary);
+            titleBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -124f);
+            titleBtn.onClick.AddListener(() => { AudioSynthManager.Instance?.PlayUiClick(); GameLoop.Instance?.ReturnToTitle(); });
+        }
+
+        void ShowResult(bool won)
+        {
+            var siege = SiegeDirector.Instance;
+            _resultTitle.text = won ? "YOU SAW THE DAWN" : "THE NIGHT TOOK YOU";
+            _resultTitle.color = won ? Palette.UiAccent : Palette.RoofRedLight;
+            _resultText.text = (won ? $"NIGHTS SURVIVED  {siege.Night}" : $"FELL ON NIGHT {siege.Night}") + $"\nDEMONS SLAIN  {siege.Slain}   ·   BEST NIGHT  {SiegeSave.BestNight}";
         }
 
         void CreateVolumeSlider(Transform parent, string label, Vector2 centerPos, float initial, UnityEngine.Events.UnityAction<float> onChange)

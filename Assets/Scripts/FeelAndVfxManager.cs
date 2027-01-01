@@ -77,7 +77,7 @@ namespace Emberstep
             main.startColor = isHeavy ? Palette.SlashHeavyCore : Palette.SlashLight;
             _hitSparks.Emit(isHeavy ? 9 : 5);
 
-            if (GameLoop.Instance.Duelist == null) // numbers belong to practice; a duel is read from the bodies
+            if (GameLoop.Instance.Duelist == null && !GameLoop.Instance.Siege) // numbers belong to practice; a fight is read from the bodies
             {
             string label = damage.ToString();
             SpawnFloatingDamage(pos + Vector3.up * 0.45f, label, isHeavy ? Palette.SlashHeavyCore : Palette.SlashLight, isHeavy ? 3.6f : 3.0f);

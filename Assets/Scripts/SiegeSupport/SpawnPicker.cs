@@ -19,7 +19,6 @@ namespace Emberstep
         static int _recentHead;
         static uint _rngState = 0x6D2B79F5u;
         static Transform _collidersRoot;
-        static bool _lookedUpColliders;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -28,7 +27,6 @@ namespace Emberstep
             _recentHead = 0;
             _rngState = 0x6D2B79F5u;
             _collidersRoot = null;
-            _lookedUpColliders = false;
         }
 
         /// <summary>
@@ -178,10 +176,8 @@ namespace Emberstep
 
         static Transform GetCollidersRoot()
         {
-            if (_collidersRoot != null) return _collidersRoot;
-            if (_lookedUpColliders) return null;
+            if (_collidersRoot != null) return _collidersRoot; // gone after a scene reload, so it is looked up again
 
-            _lookedUpColliders = true;
             GameObject direct = GameObject.Find("Arena_CircularCourtyard/Environment/Colliders");
             if (direct != null)
             {

@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Emberstep
 {
     /// <summary>Distinct monster voice families for the night siege.</summary>
-    public enum MobVoice { Wolf, Oni, Tengu, Spider, Ghost, King }
+    public enum MobVoice { Wolf, Oni, Tengu, Spider, Ghost, King, Fox }
 
     /// <summary>Physical impact and destruction sounds heard across the burning town.</summary>
     public enum TownSound { WoodBreak, PotBreak, ClothTear, HouseCollapse, SwordOnWood, SwordOnStone }
@@ -18,7 +18,7 @@ namespace Emberstep
     {
         public static MobVoices Instance { get; private set; }
 
-        const int VoiceKinds = 6;
+        const int VoiceKinds = 7;
         const int CryKinds = 6;
         const int VoiceVariations = 2;
         const int TownKinds = 6;
@@ -171,7 +171,7 @@ namespace Emberstep
             if (clip == null) return;
 
             int slotIdx = AcquireSlot(_voicePool);
-            float baseGain = who == MobVoice.King ? 0.96f : who == MobVoice.Ghost ? 0.72f : 0.84f;
+            float baseGain = who == MobVoice.King || who == MobVoice.Fox ? 0.96f : who == MobVoice.Ghost ? 0.72f : 0.84f;
             float clampedSize = Mathf.Clamp(size, 0.4f, 3.5f);
             float pitch = Mathf.Clamp(Mathf.Pow(1f / clampedSize, 0.55f) * (0.95f + NextFloat() * 0.10f), 0.42f, 1.70f);
 
@@ -281,7 +281,7 @@ namespace Emberstep
 
         void BuildNextClip()
         {
-            int totalVoices = VoiceKinds * CryKinds * VoiceVariations; // 72
+            int totalVoices = VoiceKinds * CryKinds * VoiceVariations; // 84
             int totalTown = TownKinds * TownVariations;                // 12
 
             if (_synthStep == 0)
@@ -481,10 +481,33 @@ namespace Emberstep
                 case MobVoice.Wolf: return SynthWolf(cry, varIdx, seed);
                 case MobVoice.Oni: return SynthOni(cry, varIdx, seed, false);
                 case MobVoice.King: return SynthOni(cry, varIdx, seed, true);
+                case MobVoice.Fox: return Layered(SynthOni(cry, varIdx, seed, true), SynthWolf(cry, varIdx, seed), 0.62f);
                 case MobVoice.Tengu: return SynthTengu(cry, varIdx, seed);
                 case MobVoice.Spider: return SynthSpider(cry, varIdx, seed);
                 default: return SynthGhost(cry, varIdx, seed);
             }
+        }
+
+        /// <summary>Two voices at once: a deep one, and a second slowed down over it. The dragon speaks with both.</summary>
+        static AudioClip Layered(AudioClip deep, AudioClip high, float slow)
+        {
+            var a = new float[deep.samples];
+            var b = new float[high.samples];
+            deep.GetData(a, 0);
+            high.GetData(b, 0);
+            var mix = new float[Mathf.Max(a.Length, (int)((b.Length - 1) / slow))];
+            for (int i = 0; i < mix.Length; i++)
+            {
+                float at = i * slow;
+                int k = (int)at;
+                float over = k + 1 < b.Length ? Mathf.Lerp(b[k], b[k + 1], at - k) : 0f;
+                mix[i] = (float)System.Math.Tanh(((i < a.Length ? a[i] : 0f) + over * 0.9f) * 1.1f);
+            }
+            var clip = AudioClip.Create("Voice_Fox", mix.Length, 1, deep.frequency, false);
+            clip.SetData(mix, 0);
+            Destroy(deep);
+            Destroy(high);
+            return clip;
         }
 
         static AudioClip SynthWolf(DemonCry cry, int varIdx, int seed)

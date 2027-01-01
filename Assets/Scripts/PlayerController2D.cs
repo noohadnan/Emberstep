@@ -18,7 +18,8 @@ namespace Emberstep
         Hurt,
         Stagger,
         Down,
-        Heal
+        Heal,
+        Cast
     }
 
     /// <summary>

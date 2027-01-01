@@ -11,7 +11,7 @@
     }
   },
   "profile": {
-    "progression_topology": "open_sandbox",
+    "progression_topology": "run_based",
     "session_cadence": "bite_size",
     "appointment_pressure": false,
     "economy_structure": ["none"],
@@ -25,7 +25,7 @@
     "player_role": "symmetric",
     "consent_surfaces": ["none"],
     "declared_by": "agent",
-    "confidence_notes": "Initial combat sandbox: four weapons (greatsword, katana, twin blades, naginata), parry / guard / dodge duels against a respawning duelist, and a training dummy. The duels sit in a walled town of seven wards (ArtSource/town_plan.py); a ward is a standing state, closed while a duel runs so the two never nest."
+    "confidence_notes": "Initial combat sandbox: four weapons (greatsword, katana, twin blades, naginata), parry / guard / dodge duels against a respawning duelist, and a training dummy. The duels sit in a walled town of seven wards (ArtSource/town_plan.py); a ward is a standing state, closed while a duel runs so the two never nest. Seven Nights is a run over seven attempts, one per day and night: demons come in waves, one fall ends the run, and one of three blessings is chosen at each dawn. The topology is run_based for that mode; the sandbox stays open-ended."
   },
   "screens": [
     {
@@ -37,7 +37,7 @@
         "class": "Emberstep.GameShellUI",
         "object_path": "GameShellCanvas/SafeAreaRoot/TitlePanel"
       },
-      "nav_edges": ["scr_sandbox_hud"]
+      "nav_edges": ["scr_sandbox_hud", "scr_siege_hud"]
     },
     {
       "id": "scr_sandbox_hud",
@@ -59,24 +59,68 @@
         "class": "Emberstep.GameShellUI",
         "object_path": "GameShellCanvas/SafeAreaRoot/PausePanel"
       },
-      "nav_edges": ["scr_sandbox_hud", "scr_title"]
+      "nav_edges": ["scr_sandbox_hud", "scr_siege_hud", "scr_title"]
+    },
+    {
+      "id": "scr_siege_hud",
+      "name": "Seven Nights HUD",
+      "kind": "hud",
+      "unity_ref": {
+        "scene": "Assets/GameDev.unity",
+        "class": "Emberstep.GameShellUI",
+        "object_path": "GameShellCanvas/SafeAreaRoot/HudPanel"
+      },
+      "nav_edges": ["scr_pause", "scr_blessing", "scr_siege_result"]
+    },
+    {
+      "id": "scr_blessing",
+      "name": "Blessing Choice",
+      "kind": "overlay",
+      "unity_ref": {
+        "scene": "Assets/GameDev.unity",
+        "class": "Emberstep.GameShellUI",
+        "object_path": "GameShellCanvas/SafeAreaRoot/ChoicePanel"
+      },
+      "nav_edges": ["scr_siege_hud"]
+    },
+    {
+      "id": "scr_siege_result",
+      "name": "Seven Nights Result",
+      "kind": "menu",
+      "unity_ref": {
+        "scene": "Assets/GameDev.unity",
+        "class": "Emberstep.GameShellUI",
+        "object_path": "GameShellCanvas/SafeAreaRoot/ResultPanel"
+      },
+      "nav_edges": ["scr_title", "scr_siege_hud"]
     }
   ],
   "modes": [
     {
       "id": "mode_sandbox",
       "name": "Combat Sandbox"
+    },
+    {
+      "id": "mode_seven_nights",
+      "name": "Seven Nights"
     }
   ],
   "progression": {
-    "structure": "endless",
+    "structure": "linear",
     "nodes": [
       {
         "id": "node_courtyard_sandbox",
         "name": "Crimson Courtyard Sandbox",
         "ordinal": 1,
         "difficulty": "sandbox"
-      }
+      },
+      { "id": "node_night_1", "name": "Night 1", "ordinal": 2, "difficulty": "siege" },
+      { "id": "node_night_2", "name": "Night 2", "ordinal": 3, "difficulty": "siege" },
+      { "id": "node_night_3", "name": "Night 3", "ordinal": 4, "difficulty": "siege" },
+      { "id": "node_night_4", "name": "Night 4", "ordinal": 5, "difficulty": "siege" },
+      { "id": "node_night_5", "name": "Night 5", "ordinal": 6, "difficulty": "siege" },
+      { "id": "node_night_6", "name": "Night 6", "ordinal": 7, "difficulty": "siege" },
+      { "id": "node_night_7", "name": "Night 7", "ordinal": 8, "difficulty": "siege" }
     ]
   },
   "phases": [
@@ -90,6 +134,19 @@
     { "id": "phase_ward_shrine", "name": "Ward: Shrine Approach", "kind": "state" },
     { "id": "phase_ward_canal", "name": "Ward: Canal", "kind": "state" },
     { "id": "phase_ward_garden", "name": "Ward: Teahouse Garden", "kind": "state" },
-    { "id": "phase_ward_homes", "name": "Ward: Homes", "kind": "state" }
-  ]
+    { "id": "phase_ward_homes", "name": "Ward: Homes", "kind": "state" },
+    { "id": "phase_wave_1", "name": "Demon Wave 1", "kind": "round" },
+    { "id": "phase_wave_2", "name": "Demon Wave 2", "kind": "round" },
+    { "id": "phase_wave_3", "name": "Demon Wave 3", "kind": "round" },
+    { "id": "phase_wave_4", "name": "Demon Wave 4", "kind": "round" },
+    { "id": "phase_wave_5", "name": "Demon Wave 5", "kind": "round" },
+    { "id": "phase_boss_king", "name": "Boss: Shuten-doji", "kind": "boss" },
+    { "id": "phase_boss_fox_1", "name": "Boss: Tamamo, Stage 1", "kind": "boss" },
+    { "id": "phase_boss_fox_2", "name": "Boss: Tamamo, Stage 2", "kind": "boss" },
+    { "id": "phase_boss_fox_3", "name": "Boss: Tamamo, Stage 3", "kind": "boss" }
+  ],
+  "enums": {
+    "outcome_reasons": ["slain_by_gaki", "slain_by_wolf", "slain_by_oni", "slain_by_tengu", "slain_by_spider", "slain_by_yurei", "slain_by_king", "slain_by_fox"],
+    "difficulty_labels": ["sandbox", "siege"]
+  }
 }

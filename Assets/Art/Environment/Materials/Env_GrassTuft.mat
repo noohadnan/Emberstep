@@ -42,6 +42,7 @@ Material:
     - _BandPaint: 0.2
     - _BandSoftness: 0.55
     - _BreakupScale: 0.33
+    - _BurnAway: 0.01
     - _Cull: 0
     - _Cutoff: 0.45
     - _Drips: 0
@@ -54,6 +55,7 @@ Material:
     - _LayerVertex: 0
     - _RimPower: 3.5
     - _RimStrength: 0
+    - _RimTrueEdge: 0
     - _TopMoss: 0
     - _Translucency: 0.4
     - _VertexTint: 1

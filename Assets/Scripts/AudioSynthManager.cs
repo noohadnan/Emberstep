@@ -32,6 +32,7 @@ namespace Emberstep
         AudioClip _parryClip, _blockClip, _guardBreakClip, _perilClip, _glintClip, _focusClip, _artClip, _healClip, _swapClip, _hurtClip, _deniedClip, _fellClip;
 
         bool _isPaused;
+        float _night;
 
         public AudioSource AmbientSource => _ambientSource;
         public AudioSource SfxSource => _sfxSource;
@@ -113,10 +114,17 @@ namespace Emberstep
             Instance?.ApplyVolumes();
         }
 
+        /// <summary>Fades the daytime ambience out as night falls. SiegeAudio plays the night's own.</summary>
+        public void SetNight(float amount)
+        {
+            _night = Mathf.Clamp01(amount);
+            ApplyVolumes();
+        }
+
         void ApplyVolumes()
         {
             float duck = _isPaused ? PauseDuckLinear : 1f;
-            if (_ambientSource != null) _ambientSource.volume = AmbientBaseGain * MusicVolume * duck;
+            if (_ambientSource != null) _ambientSource.volume = AmbientBaseGain * MusicVolume * duck * (1f - _night);
             if (_sfxSource != null) _sfxSource.volume = SfxVolume;
         }
 

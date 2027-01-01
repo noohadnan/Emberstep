@@ -117,7 +117,7 @@ namespace Emberstep
 
         async Task SyncSandboxProgressAsync()
         {
-            if (!IsIdentityReady || !IsLiveOpsEnabled || GameLoop.Instance == null) return;
+            if (!IsIdentityReady || !IsLiveOpsEnabled || GameLoop.Instance == null || GameLoop.Instance.Siege) return;
             CachedSave.totalHits += GameLoop.Instance.TotalHits;
             if (GameLoop.Instance.TotalDamage > CachedSave.bestDamage) CachedSave.bestDamage = GameLoop.Instance.TotalDamage;
             if (GameLoop.Instance.BestCombo > CachedSave.bestCombo) CachedSave.bestCombo = GameLoop.Instance.BestCombo;

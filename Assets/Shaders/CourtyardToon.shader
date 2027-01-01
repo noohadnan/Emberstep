@@ -18,6 +18,8 @@ Shader "Emberstep/CourtyardToon"
 
         _BandSoftness ("Band Softness", Range(0, 1)) = 0.55
 
+        _BurnAway ("Burns (0 never, 1 plaster, more is faster)", Range(0, 2)) = 0
+
         [Header(Weathering)]
         [Toggle(_WEATHERED)] _Weathered ("Weathered", Float) = 0
         [NoScaleOffset] _BreakupMap ("Breakup (R blotch, G wear, B drips)", 2D) = "gray" {}
@@ -87,10 +89,59 @@ Shader "Emberstep/CourtyardToon"
             half  _Translucency;
             half  _WindStrength;
             half  _Cull;
+            half  _BurnAway;
             float4 _JointA;
             float4 _JointB;
             float _JointTwist;
         CBUFFER_END
+
+        // Set for the whole scene by NightSky and TownGlow. All zero by day, which leaves the painted daylight untouched.
+        half _Night;
+        float _NightLightsSpan;
+        TEXTURE2D(_NightLights);
+        SAMPLER(sampler_NightLights);
+
+        // The burning town, set by TownRuin: a map of it from above. R how ruined and B how hot the thing standing at that spot is,
+        // G soot on the ground around it, A the light its fire throws. Only materials with _BurnAway above zero can be ruined.
+        half _RuinOn;
+        TEXTURE2D(_TownRuin);
+        SAMPLER(sampler_TownRuin);
+
+        half4 RuinAt(float2 xz) { return SAMPLE_TEXTURE2D_LOD(_TownRuin, sampler_TownRuin, xz / 200.0 + 0.5, 0); }
+
+        float Hash3(float3 p) { p = frac(p * 0.3183099 + 0.1); p *= 17.0; return frac(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+        float Noise3(float3 p)
+        {
+            float3 i = floor(p), f = frac(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return lerp(lerp(lerp(Hash3(i), Hash3(i + float3(1, 0, 0)), f.x), lerp(Hash3(i + float3(0, 1, 0)), Hash3(i + float3(1, 1, 0)), f.x), f.y),
+                        lerp(lerp(Hash3(i + float3(0, 0, 1)), Hash3(i + float3(1, 0, 1)), f.x), lerp(Hash3(i + float3(0, 1, 1)), Hash3(i + float3(1, 1, 1)), f.x), f.y), f.z);
+        }
+
+        // Lets a ruined building sag and fall in. Gives back x = how ruined, y = how hot, for the whole object.
+        half2 Collapse(inout float3 positionWS)
+        {
+            if (_RuinOn < 0.5 || _BurnAway <= 0.0) return 0;
+            half4 here = RuinAt(UNITY_MATRIX_M._m03_m23);
+            half ruin = max(here.r, here.g * 0.9);
+            float fall = smoothstep(0.55, 1.0, here.r), up = max(0.0, positionWS.y - 1.1);
+            if (fall > 0.0 && up > 0.0)
+            {
+                float a = Noise3(float3(positionWS.x * 0.24, 3.7, positionWS.z * 0.24)), b = Noise3(float3(positionWS.z * 0.2, 9.1, positionWS.x * 0.2));
+                positionWS.y -= up * fall * (0.26 + 0.44 * a);
+                positionWS.xz += (float2(a, b) - 0.5) * up * fall * 0.34;
+            }
+            return half2(ruin, here.b);
+        }
+
+        // Cuts away what the fire has eaten. Gives back how far this point is from the edge of a hole.
+        half BurnThrough(float3 was, half ruin)
+        {
+            float n = Noise3(was * 0.85) * 0.62 + Noise3(was * 2.7) * 0.27 + Noise3(was * 8.0) * 0.11;
+            half eaten = smoothstep(0.12, 1.0, ruin) * 0.62 * _BurnAway * lerp(0.35, 1.0, saturate((was.y - 0.2) / 4.0));
+            clip(n - eaten);
+            return n - eaten;
+        }
 
         float2 Turn(float2 v, float angle) { float s, c; sincos(angle, s, c); return float2(c * v.x + s * v.y, c * v.y - s * v.x); }
 
@@ -162,6 +213,8 @@ Shader "Emberstep/CourtyardToon"
                 float3 uvFog       : TEXCOORD2;
                 float2 uvRaw       : TEXCOORD3;
                 half4  color       : COLOR;
+                float3 unburnt     : TEXCOORD4; // where this was before the house fell in
+                half2  ruin        : TEXCOORD5;
             };
 
             Varyings vert(Attributes IN)
@@ -169,6 +222,8 @@ Shader "Emberstep/CourtyardToon"
                 Varyings OUT;
                 BendLimb(IN.positionOS.xyz, IN.normalOS);
                 float3 positionWS = ApplyWind(TransformObjectToWorld(IN.positionOS.xyz), IN.color.a);
+                OUT.unburnt = positionWS;
+                OUT.ruin = Collapse(positionWS);
                 OUT.positionHCS = TransformWorldToHClip(positionWS);
                 OUT.positionWS = positionWS;
                 OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
@@ -224,6 +279,8 @@ Shader "Emberstep/CourtyardToon"
                 #ifdef _ALPHATEST_ON
                 clip(tex.a * _BaseColor.a - _Cutoff);
                 #endif
+                half burnEdge = 1.0;
+                if (IN.ruin.x > 0.01) burnEdge = BurnThrough(IN.unburnt, IN.ruin.x);
 
                 half3 tint = _BaseColor.rgb * lerp(half3(1, 1, 1), IN.color.rgb, _VertexTint);
                 half3 albedo = tex.rgb * tint;
@@ -234,6 +291,18 @@ Shader "Emberstep/CourtyardToon"
                 #ifdef _WEATHERED
                 albedo = Weather(albedo, tint, IN, N);
                 #endif
+
+                half4 around = 0;
+                if (_RuinOn > 0.5)
+                {
+                    around = RuinAt(IN.positionWS.xz);
+                    if (_BurnAway > 0.0)
+                    {
+                        half soot = around.g * (1.0 - smoothstep(0.4, 3.5, IN.positionWS.y)) * (0.55 + 0.45 * Noise3(IN.positionWS * 1.1));
+                        half charred = saturate(max(IN.ruin.x * (0.55 + 0.75 * (1.0 - smoothstep(0.0, 0.32, burnEdge))), soot * 0.85));
+                        albedo = lerp(albedo, albedo * half3(0.13, 0.11, 0.115) + 0.006, charred);
+                    }
+                }
 
                 Light mainLight = GetMainLight(TransformWorldToShadowCoord(IN.positionWS));
 
@@ -253,7 +322,7 @@ Shader "Emberstep/CourtyardToon"
                 half ao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(IN.positionHCS)).indirectAmbientOcclusion;
                 half3 contact = lerp(half3(0.42, 0.36, 0.36), half3(1, 1, 1), ao);
 
-                half3 shadowCol = albedo * _ShadowTint.rgb * contact;
+                half3 shadowCol = albedo * _ShadowTint.rgb * contact * (1.0 - 0.95 * _Night);
                 half3 litCol = albedo * mainLight.color * lerp(contact, half3(1, 1, 1), 0.35);
                 half3 color = lerp(shadowCol, litCol, toonFactor);
 
@@ -272,13 +341,34 @@ Shader "Emberstep/CourtyardToon"
                 }
                 #endif
 
+                // At night the houses light the streets: pools near the ground, fading out below the roofs
+                if (_Night > 0.001)
+                {
+                    half3 spill = SAMPLE_TEXTURE2D_LOD(_NightLights, sampler_NightLights, IN.positionWS.xz / _NightLightsSpan + 0.5, 0).rgb * (1.0 - 0.9 * around.g); // no lamps burn in a ruin
+                    half height = 1.0 - smoothstep(1.6, 5.2, IN.positionWS.y);
+                    color += albedo * spill * contact * (height * (0.72 + 0.28 * abs(N.y)) * _Night);
+                }
+
+                if (around.a > 0.004)
+                {
+                    half flicker = 0.84 + 0.10 * sin(_Time.y * 11.0 + IN.positionWS.x * 0.35) + 0.06 * sin(_Time.y * 23.0 + IN.positionWS.z * 0.5);
+                    color += albedo * half3(1.0, 0.36, 0.09) * contact * (around.a * flicker * (1.0 - smoothstep(3.0, 12.0, IN.positionWS.y)) * lerp(0.25, 1.5, _Night));
+                }
+
                 half fresnel = smoothstep(0.32, 0.42, pow(1.0 - saturate(dot(N, V)), _RimPower));
                 // Folded cloth can carry a normal that points away from the eye in the middle of a face: that is no edge
                 half facing = abs(dot(normalize(cross(ddx(IN.positionWS), ddy(IN.positionWS))), V));
                 fresnel *= 1.0 - _RimTrueEdge * smoothstep(0.30, 0.50, facing);
-                color += _RimColor.rgb * fresnel * _RimStrength * saturate(bandMid * shadow + 0.35);
+                color += _RimColor.rgb * fresnel * _RimStrength * saturate(bandMid * shadow + 0.35) * (1.0 - 0.75 * _Night);
 
-                color += _EmissionColor.rgb * lerp(half3(1, 1, 1), tex.rgb * tex.rgb, _EmissionFromMap);
+                color += _EmissionColor.rgb * lerp(half3(1, 1, 1), tex.rgb * tex.rgb, _EmissionFromMap) * (1.0 + 2.2 * _Night * _EmissionFromMap) * (1.0 - smoothstep(0.10, 0.30, IN.ruin.x)); // windows and lanterns burn brighter
+                if (IN.ruin.y > 0.01)
+                {
+                    half hot = IN.ruin.y * IN.ruin.y;
+                    half lick = 0.7 + 0.3 * sin(_Time.y * 6.0 + IN.unburnt.x * 2.0 + IN.unburnt.y * 3.0);
+                    color += half3(3.2, 0.75, 0.10) * (hot * lick * (1.0 - smoothstep(0.0, 0.055, burnEdge)));
+                    color += half3(0.55, 0.10, 0.01) * (hot * (1.0 - smoothstep(0.03, 0.22, burnEdge)));
+                }
 
                 color = MixFog(color, IN.uvFog.z);
                 return half4(color, 1.0);
@@ -301,7 +391,7 @@ Shader "Emberstep/CourtyardToon"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; half4 color : COLOR; };
-            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 unburnt : TEXCOORD1; half ruin : TEXCOORD2; };
 
             float3 _LightDirection;
 
@@ -310,13 +400,15 @@ Shader "Emberstep/CourtyardToon"
                 Varyings OUT;
                 BendLimb(IN.positionOS.xyz, IN.normalOS);
                 float3 posWS = ApplyWind(TransformObjectToWorld(IN.positionOS.xyz), IN.color.a);
+                OUT.unburnt = posWS;
+                OUT.ruin = Collapse(posWS).x;
                 float3 normWS = TransformObjectToWorldNormal(IN.normalOS);
                 OUT.positionCS = ApplyShadowClamping(TransformWorldToHClip(ApplyShadowBias(posWS, normWS, _LightDirection)));
                 OUT.uv = TRANSFORM_TEX(IN.uv, _BaseMap);
                 return OUT;
             }
 
-            half4 ShadowPassFragment(Varyings IN) : SV_Target { ClipFoliage(IN.uv); return 0; }
+            half4 ShadowPassFragment(Varyings IN) : SV_Target { ClipFoliage(IN.uv); if (IN.ruin > 0.01) BurnThrough(IN.unburnt, IN.ruin); return 0; }
             ENDHLSL
         }
 
@@ -333,19 +425,22 @@ Shader "Emberstep/CourtyardToon"
             #pragma shader_feature_local_fragment _ALPHATEST_ON
 
             struct Attributes { float4 positionOS : POSITION; float2 uv : TEXCOORD0; half4 color : COLOR; };
-            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 unburnt : TEXCOORD1; half ruin : TEXCOORD2; };
 
             Varyings DepthVert(Attributes IN)
             {
                 Varyings OUT;
                 float3 unused = 0;
                 BendLimb(IN.positionOS.xyz, unused);
-                OUT.positionCS = TransformWorldToHClip(ApplyWind(TransformObjectToWorld(IN.positionOS.xyz), IN.color.a));
+                float3 posWS = ApplyWind(TransformObjectToWorld(IN.positionOS.xyz), IN.color.a);
+                OUT.unburnt = posWS;
+                OUT.ruin = Collapse(posWS).x;
+                OUT.positionCS = TransformWorldToHClip(posWS);
                 OUT.uv = TRANSFORM_TEX(IN.uv, _BaseMap);
                 return OUT;
             }
 
-            half4 DepthFrag(Varyings IN) : SV_Target { ClipFoliage(IN.uv); return 0; }
+            half4 DepthFrag(Varyings IN) : SV_Target { ClipFoliage(IN.uv); if (IN.ruin > 0.01) BurnThrough(IN.unburnt, IN.ruin); return 0; }
             ENDHLSL
         }
     }

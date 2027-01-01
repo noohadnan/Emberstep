@@ -1,6 +1,6 @@
 {
   "fingerprint": {
-    "script_count": 17,
+    "script_count": 48,
     "newest_script_mtime": "2026-12-29T00:03:06Z",
     "count_rule": "all .cs under Assets/ incl. Plugins/, excl. Library/"
   },
@@ -8,12 +8,36 @@
     "present": true,
     "class": "GameLoop",
     "kind": "instance_events",
-    "evidence": "Assets/Scripts/GameLoop.cs:40 (StateChanged)",
+    "evidence": "Assets/Scripts/GameLoop.cs:56 (StateChanged)",
     "events": [
-      { "name": "StateChanged", "evidence": "Assets/Scripts/GameLoop.cs:40 (StateChanged)" },
-      { "name": "DummyHit", "evidence": "Assets/Scripts/GameLoop.cs:41 (DummyHit)" },
-      { "name": "HeavyGroundSlam", "evidence": "Assets/Scripts/GameLoop.cs:42 (HeavyGroundSlam)" },
-      { "name": "ScoreChanged", "evidence": "Assets/Scripts/GameLoop.cs:43 (ScoreChanged)" }
+      {
+        "name": "StateChanged",
+        "evidence": "Assets/Scripts/GameLoop.cs:56 (StateChanged)"
+      },
+      {
+        "name": "DummyHit",
+        "evidence": "Assets/Scripts/GameLoop.cs:57 (DummyHit)"
+      },
+      {
+        "name": "HeavyGroundSlam",
+        "evidence": "Assets/Scripts/GameLoop.cs:58 (HeavyGroundSlam)"
+      },
+      {
+        "name": "ScoreChanged",
+        "evidence": "Assets/Scripts/GameLoop.cs:59 (ScoreChanged)"
+      },
+      {
+        "name": "Turned",
+        "evidence": "Assets/Scripts/Siege/SiegeDirector.cs:60 (Turned)"
+      },
+      {
+        "name": "WaveBegan",
+        "evidence": "Assets/Scripts/Siege/SiegeDirector.cs:61 (WaveBegan)"
+      },
+      {
+        "name": "Blessed",
+        "evidence": "Assets/Scripts/Siege/SiegeDirector.cs:67 (Blessed)"
+      }
     ],
     "checked": "grep 'event Action|UnityEvent|EventBus' Assets/Scripts -> GameLoop.cs events subscribed by GameShellUI, AudioSynthManager, FeelAndVfxManager, LiveOpsManager"
   },
@@ -22,41 +46,94 @@
     {
       "class": "GameLoop",
       "owns": "RunState (Ready, Running, Paused, Won, Lost) and sandbox combat session counters",
-      "evidence": "Assets/Scripts/GameLoop.cs:21 (GameLoop)",
+      "evidence": "Assets/Scripts/GameLoop.cs:25 (GameLoop)",
       "file": "Assets/Scripts/GameLoop.cs"
+    },
+    {
+      "class": "SiegeDirector",
+      "owns": "The day and night cycle, waves of demons and blessings of Seven Nights, with the oni king on night 4, the offerings of day 7 and the nine-tailed dragon on night 7",
+      "evidence": "Assets/Scripts/Siege/SiegeDirector.cs:14 (SiegeDirector)",
+      "file": "Assets/Scripts/Siege/SiegeDirector.cs"
     }
   ],
   "screens": [
     {
       "id": "scr_title",
       "kind": "menu",
-      "evidence": "Assets/Scripts/GameShellUI.cs:118 (_titlePanel)"
+      "evidence": "Assets/Scripts/GameShellUI.cs:387 (_titlePanel)"
     },
     {
       "id": "scr_sandbox_hud",
       "kind": "hud",
-      "evidence": "Assets/Scripts/GameShellUI.cs:119 (_hudPanel)"
+      "evidence": "Assets/Scripts/GameShellUI.cs:438 (_hudPanel)"
     },
     {
       "id": "scr_pause",
       "kind": "overlay",
-      "evidence": "Assets/Scripts/GameShellUI.cs:120 (_pausePanel)"
+      "evidence": "Assets/Scripts/GameShellUI.cs:664 (_pausePanel)"
+    },
+    {
+      "id": "scr_siege_hud",
+      "kind": "hud",
+      "evidence": "Assets/Scripts/GameShellUI.cs:476 (_nightRow)"
+    },
+    {
+      "id": "scr_blessing",
+      "kind": "overlay",
+      "evidence": "Assets/Scripts/GameShellUI.cs:704 (_choicePanel)"
+    },
+    {
+      "id": "scr_siege_result",
+      "kind": "menu",
+      "evidence": "Assets/Scripts/GameShellUI.cs:790 (_resultPanel)"
     }
   ],
   "modes": [
     {
       "id": "mode_sandbox",
-      "evidence": "Assets/Scripts/GameLoop.cs:78 (StartRun)"
+      "evidence": "Assets/Scripts/GameLoop.cs:112 (StartRun)"
+    },
+    {
+      "id": "mode_seven_nights",
+      "evidence": "Assets/Scripts/GameLoop.cs:112 (StartRun)"
     }
   ],
   "progression": {
-    "topology_candidate": "open_sandbox",
-    "checked": "Assets/Scripts/GameLoop.cs:21 (GameLoop) tracks open-ended dummy combat sandbox with ResetSandboxStats",
-    "evidence": "Assets/Scripts/GameLoop.cs:78 (StartRun)",
+    "topology_candidate": "run_based",
+    "checked": "Assets/Scripts/GameLoop.cs:25 (GameLoop) tracks open-ended dummy combat sandbox with ResetSandboxStats",
+    "evidence": "Assets/Scripts/GameLoop.cs:112 (StartRun)",
     "nodes": [
       {
         "id": "node_courtyard_sandbox",
-        "evidence": "Assets/Scripts/GameLoop.cs:78 (StartRun)"
+        "evidence": "Assets/Scripts/GameLoop.cs:112 (StartRun)"
+      },
+      {
+        "id": "node_night_1",
+        "evidence": "Assets/Scripts/Siege/SiegeDirector.cs:21 (Nights)"
+      },
+      {
+        "id": "node_night_2",
+        "evidence": "Assets/Scripts/Siege/SiegeDirector.cs:21 (Nights)"
+      },
+      {
+        "id": "node_night_3",
+        "evidence": "Assets/Scripts/Siege/SiegeDirector.cs:21 (Nights)"
+      },
+      {
+        "id": "node_night_4",
+        "evidence": "Assets/Scripts/Siege/SiegeDirector.cs:21 (Nights)"
+      },
+      {
+        "id": "node_night_5",
+        "evidence": "Assets/Scripts/Siege/SiegeDirector.cs:21 (Nights)"
+      },
+      {
+        "id": "node_night_6",
+        "evidence": "Assets/Scripts/Siege/SiegeDirector.cs:21 (Nights)"
+      },
+      {
+        "id": "node_night_7",
+        "evidence": "Assets/Scripts/Siege/SiegeDirector.cs:21 (Nights)"
       }
     ]
   },
@@ -67,11 +144,11 @@
   "settings": [
     {
       "name": "music_volume",
-      "evidence": "Assets/Scripts/AudioSynthManager.cs:85 (SetMusicVolume)"
+      "evidence": "Assets/Scripts/AudioSynthManager.cs:105 (SetMusicVolume)"
     },
     {
       "name": "sfx_volume",
-      "evidence": "Assets/Scripts/AudioSynthManager.cs:91 (SetSfxVolume)"
+      "evidence": "Assets/Scripts/AudioSynthManager.cs:111 (SetSfxVolume)"
     }
   ],
   "identity": {

@@ -42,6 +42,7 @@ Material:
     - _BandPaint: 0.35
     - _BandSoftness: 0.55
     - _BreakupScale: 0.33
+    - _BurnAway: 1
     - _Cull: 2
     - _Cutoff: 0.45
     - _Drips: 0.9

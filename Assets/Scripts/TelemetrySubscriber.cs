@@ -19,6 +19,10 @@ namespace Emberstep
         bool _hudOpen;
         bool _pauseOverlayOpen;
         bool _duelOpen;
+        bool _blessingOpen;
+        bool _resultOpen;
+        bool _waveOpen;        // a wave of demons, or the king
+        int _slainBefore;      // demons killed before this night began
         string _ward;          // the ward phase that is open
         string _wardAhead;     // the ward the hero has just stepped into
         float _wardSince;
@@ -67,6 +71,14 @@ namespace Emberstep
                 GameLoop.Instance.DuelStarted += OnDuelStarted;
                 GameLoop.Instance.DuelEnded += OnDuelEnded;
                 GameLoop.Instance.WeaponChanged += OnWeaponChanged;
+                if (SiegeDirector.Instance != null)
+                {
+                    SiegeDirector.Instance.Turned += OnTurned;
+                    SiegeDirector.Instance.WaveBegan += OnWaveBegan;
+                    SiegeDirector.Instance.StageBegan += OnStageBegan;
+                    SiegeDirector.Instance.Offerings.Taken += OnOffering;
+                    SiegeDirector.Instance.Blessed += OnBlessed;
+                }
                 if (GameLoop.Instance.State == RunState.Ready)
                     OpenTitle();
             }
@@ -82,10 +94,21 @@ namespace Emberstep
                 GameLoop.Instance.WeaponChanged -= OnWeaponChanged;
             }
 
+            if (SiegeDirector.Instance != null)
+            {
+                SiegeDirector.Instance.Turned -= OnTurned;
+                SiegeDirector.Instance.WaveBegan -= OnWaveBegan;
+                SiegeDirector.Instance.StageBegan -= OnStageBegan;
+                if (SiegeDirector.Instance.Offerings != null) SiegeDirector.Instance.Offerings.Taken -= OnOffering;
+                SiegeDirector.Instance.Blessed -= OnBlessed;
+            }
+
             // LIFO teardown of any open gameplay/screen frames on scene reload (never exit session here)
             ClosePauseOverlay(Outcome.Abandoned);
+            CloseBlessing(Outcome.Abandoned);
             CloseGameplayStack(Outcome.Abandoned);
             CloseTitle(Outcome.Abandoned);
+            CloseResult();
         }
 
         void OnStateChanged(RunState next)
@@ -104,10 +127,19 @@ namespace Emberstep
                     {
                         ClosePauseOverlay(Outcome.Completed);
                     }
+                    else if (_blessingOpen) CloseBlessing(Outcome.Completed);
                     else
                     {
                         CloseTitle(Outcome.Completed);
-                        OpenGameplayStack();
+                        if (!GameLoop.Instance.Siege) OpenGameplayStack(); // Seven Nights opens an attempt each morning, in OnTurned
+                    }
+                    break;
+
+                case RunState.Choosing:
+                    if (!_blessingOpen)
+                    {
+                        _blessingOpen = true;
+                        Events.EnterScreen("scr_blessing", NavDirection.DrillIn, overlay: true);
                     }
                     break;
 
@@ -122,18 +154,98 @@ namespace Emberstep
                 case RunState.Won:
                     ClosePauseOverlay(Outcome.Completed);
                     CloseGameplayStack(Outcome.Completed);
+                    OpenResult();
                     break;
 
                 case RunState.Lost:
                     ClosePauseOverlay(Outcome.Failed);
-                    CloseGameplayStack(Outcome.Failed);
+                    CloseGameplayStack(Outcome.Failed, WhoKilledTheHero());
+                    OpenResult();
                     break;
             }
         }
 
+        // ---- Seven Nights ----------------------------------------------------------------------
+
+        /// <summary>Each morning closes the night before and opens the next: one attempt for every day and night.</summary>
+        void OnTurned(SiegePhase phase)
+        {
+            if (phase == SiegePhase.Dawn) CloseWave(Outcome.Completed);
+            if (phase != SiegePhase.Day) return;
+            EnsureSessionOpen();
+            CloseTitle(Outcome.Completed);
+            CloseNight(Outcome.Completed, null);
+            if (!_playOpen)
+            {
+                _playOpen = true;
+                Events.EnterPlay("mode_seven_nights");
+            }
+            _slainBefore = SiegeDirector.Instance.Slain;
+            _attemptOpen = true;
+            Events.EnterAttempt("node_night_" + SiegeDirector.Instance.Night, difficulty: "siege");
+            _hudOpen = true;
+            Events.EnterScreen("scr_siege_hud", NavDirection.DrillIn, overlay: false);
+        }
+
+        void OnWaveBegan(int wave)
+        {
+            if (!_hudOpen) return;
+            CloseWave(Outcome.Completed);
+            CloseWard(Outcome.Completed); // reopens by itself at dawn
+            var siege = SiegeDirector.Instance;
+            _waveOpen = true;
+            Events.EnterPhase(siege.WaveLetters == "K" ? "phase_boss_king" : siege.WaveLetters == "F" ? "phase_boss_fox_1" : "phase_wave_" + wave);
+        }
+
+        /// <summary>The dragon's three stages are phases of their own, to see which one ends most runs.</summary>
+        void OnStageBegan(int stage)
+        {
+            if (!_waveOpen) return;
+            Events.ExitPhase(Outcome.Completed);
+            Events.EnterPhase("phase_boss_fox_" + stage);
+        }
+
+        void OnOffering(string id) => Events.SendSelectionChanged("offering", id);
+
+        void OnBlessed(Blessing blessing) => Events.SendSelectionChanged("blessing", blessing.TelemetryId);
+
+        static string WhoKilledTheHero()
+        {
+            var by = PlayerController3D.Hero != null ? PlayerController3D.Hero.LastStruckBy as Demon : null;
+            return by != null ? "slain_by_" + by.Kind.Model.ToLowerInvariant() : null;
+        }
+
+        void CloseWave(Outcome outcome)
+        {
+            if (!_waveOpen) return;
+            _waveOpen = false;
+            Events.ExitPhase(outcome);
+        }
+
+        void CloseBlessing(Outcome outcome)
+        {
+            if (!_blessingOpen) return;
+            _blessingOpen = false;
+            Events.ExitScreen(outcome);
+        }
+
+        void OpenResult()
+        {
+            if (_resultOpen || !GameLoop.Instance.Siege) return;
+            _resultOpen = true;
+            Events.EnterScreen("scr_siege_result", NavDirection.Replace, overlay: false);
+        }
+
+        void CloseResult()
+        {
+            if (!_resultOpen) return;
+            _resultOpen = false;
+            Events.ExitScreen(Outcome.Completed);
+        }
+
         void Update()
         {
-            if (!_hudOpen || _pauseOverlayOpen || _duelOpen || PlayerController3D.Hero == null) return;
+            if (!_hudOpen || _pauseOverlayOpen || _blessingOpen || _waveOpen || _duelOpen || PlayerController3D.Hero == null) return;
             string ward = TownLife.WardAt(PlayerController3D.Hero.transform.position);
             if (ward != _wardAhead) { _wardAhead = ward; _wardSince = Time.time; }
             if (ward == _ward || (_ward != null && Time.time - _wardSince < WardSettle)) return;
@@ -208,9 +320,21 @@ namespace Emberstep
             Events.ExitScreen(outcome);
         }
 
-        void CloseGameplayStack(Outcome outcome)
+        void CloseGameplayStack(Outcome outcome, string reason = null)
+        {
+            CloseNight(outcome, reason);
+            if (_playOpen)
+            {
+                _playOpen = false;
+                Events.ExitPlay(outcome, reason);
+            }
+        }
+
+        /// <summary>Everything inside the play context: the phase, the HUD and the attempt.</summary>
+        void CloseNight(Outcome outcome, string reason)
         {
             CloseDuel(outcome);
+            CloseWave(outcome);
             CloseWard(outcome);
             if (_hudOpen)
             {
@@ -220,13 +344,9 @@ namespace Emberstep
             if (_attemptOpen)
             {
                 _attemptOpen = false;
-                long score = GameLoop.Instance != null ? GameLoop.Instance.TotalDamage : 0;
-                Events.ExitAttempt(outcome, score: score);
-            }
-            if (_playOpen)
-            {
-                _playOpen = false;
-                Events.ExitPlay(outcome);
+                bool siege = GameLoop.Instance != null && GameLoop.Instance.Siege && SiegeDirector.Instance != null;
+                long score = siege ? SiegeDirector.Instance.Slain - _slainBefore : GameLoop.Instance != null ? GameLoop.Instance.TotalDamage : 0; // demons killed, or damage dealt
+                Events.ExitAttempt(outcome, reason, score: score);
             }
         }
     }
