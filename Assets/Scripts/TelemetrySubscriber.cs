@@ -178,6 +178,7 @@ namespace Emberstep
                 CombatMoment.Stormstep => "ability_stormstep",
                 CombatMoment.Firefront => "ability_firefront",
                 CombatMoment.Breaker => "ability_breaker",
+                CombatMoment.Freeze => "ability_freeze",
                 CombatMoment.Rampart => "ability_rampart",
                 CombatMoment.RampartPush => "ability_rampart_push",
                 CombatMoment.Discharge => "ability_discharge",
