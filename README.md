@@ -24,13 +24,13 @@ There is no download yet, so you run it from the Unity Editor.
 2. Clone the repository:
 
    ```bash
-   git clone https://github.com/noohadnan/Emberstep.git
+   git clone --branch combat-flow https://github.com/noohadnan/Emberstep.git
    ```
 
 3. In Unity Hub, choose **Add project from disk** and pick the `Emberstep` folder. The first import takes a while.
 4. Open `Assets/GameDev.unity` and press **Play**.
 
-You don't need Blender, Python or any AI model to play or to change the game's code. To make an app, use **File > Build Profiles**. So far it has only been built and run on an Apple Silicon Mac.
+You don't need Blender, Python or any AI model to play or to change the game's code. To make an app, use **File > Build Profiles**. Earlier builds were tested on Apple Silicon. The combat branch has also been exercised in the Windows Editor.
 
 ## Controls
 
@@ -49,7 +49,8 @@ You don't need Blender, Python or any AI model to play or to change the game's c
 | Cycle fire, water, earth and lightning | V | |
 | Elemental support | E | |
 | Elemental ultimate | R | |
-| Follow-up during an ultimate | Left click or J | X |
+| Attack follow-up during an ultimate | Left click or J | X |
+| Queue another Sunfall cut or Stormstep pass, or time a water or earth finish | R | |
 | Heal | H | D-pad up |
 | Next weapon | Q | D-pad right |
 | Pick a weapon | 1–4 | |
@@ -73,18 +74,20 @@ Press **V** to cycle elements independently of your weapon. The top-left HUD sho
 
 | Element | E support | R ultimate |
 |---|---|---|
-| Fire | **Pyre Coil** winds two flames toward the target. The streams hit on the way in and explode where they meet. | **Sunfall** leaves a shrinking fire zone for 3.2 seconds. Staying inside for all five pulses adds 19 damage. Hit a smouldering target with the launcher within 2.5 seconds of Pyre Coil detonating to widen the flames and raise that total to 34. Look for **SUNFALL +**. |
-| Water | **Riptide** wraps the first person or practice post it reaches. Combat targets restore 16 guard. Tap **E** again to freeze them for 1.95 seconds. You can queue this while the water travels. | **Tidal Break** sweeps a breaking wave forward and crashes down in ice. Catching a combat target restores up to 22 health. A frozen target takes 20 extra damage. |
-| Earth | **Rampart** raises a solid wall for 4.5 seconds. Press **E** again to drive it forward. Leave room between you and the opponent for it to rise. | **Rift Crush** raises the ground beneath you and draws nearby enemies and debris into a falling mass of rock. Absorbs a nearby raised wall for 20 extra damage. Refills guard. |
-| Lightning | **Discharge** surrounds you with five pulses over 2.1 seconds. Stay within 3.65 m to hit. | **Stormstep** dashes past a target. Press **R** again for up to eight passes. The eighth strike hits harder. |
+| Fire | **Pyre Coil** sends two streams into an explosion. Clean hits ignite the target. | **Sunfall** launches the target, cuts through them in the air and slams them into five branching trails of fire. |
+| Water | **Riptide** slows the first person it catches by 55% for 2.5 seconds. Tap **E** again to freeze for 1.95 seconds. You can queue the freeze while the water travels. | **Tidal Break** sweeps forward and crashes down in ice. It slows for 3.5 seconds, deals 20 extra damage to frozen targets and restores up to 22 health on a combat hit. |
+| Earth | **Rampart** raises a wall for 4.5 seconds. Leave room for it to rise. Tap **E** again to push it through loose objects and stun enemies. Solid walls stop it. | **Rift Crush** lifts nearby targets, squeezes them between stone jaws and slams them down. It stuns, refills guard and absorbs a nearby raised wall for 20 extra damage. |
+| Lightning | **Discharge** surrounds you with five pulses over 2.1 seconds. Stay within 3.65 m. The first and last pulses stun. | **Stormstep** dashes through a target. Tap **R** for up to eight passes. Each clean hit stuns and the eighth hits hardest. |
 
-**Free aim.** Release Tab lock and face down a street to cast without a duel. Civilians can take damage, freeze and fall. Loose market goods and practice props can break. Both recover after five seconds or on reset. They give no score or Ember. Buildings and shared scenery colliders stay in place.
+**Free aim.** Release lock-on and face down a street to cast outside a duel. Civilians have 80 HP and show damage above their heads. Loose props have 42 HP. Neither awards score or Ember. Earth impacts can fracture building surfaces while the buildings still block movement. Reset the sandbox to restore the town.
 
-**Water and earth.** Cast **R** from the ground. Aim at a target within 11 m or cast into open space. At the on-screen prompt, tap **R**, **left mouse** or **J** to finish early for 14 bonus damage. The move finishes automatically if you wait. Try **E → E → R** for water or **E → R** for earth. A second earth **E** launches the wall, so choose between pushing it and feeding it into the ultimate.
+**Water and earth.** Aim within 11 m or cast into open space from the ground. Try **E, E, R** to freeze and then sweep a target away. Riptide restores up to 16 guard on a combat hit. For earth, choose **E, E** to push the wall or **E, R** to feed it to Rift Crush. Tap **R**, **left mouse** or **J** at the finisher prompt for 14 bonus damage. Both moves finish automatically if you wait.
 
-**Fire.** Use R on the ground to rush up to eight metres toward a locked target or an enemy ahead. A clean opening hit launches them into the weapon combo below. A guard stops the launch. Tap **R**, **left mouse** or **J** to queue another pass through the target at the next airborne hit. A missed launcher leaves fire where the dash ends. Each connected return adds 12 damage to the base 85. The greatsword has two opportunities, the other weapons allow up to three. A single tap queues one cut. The original combo still plays if you leave the mouse alone.
+**Lightning.** Use **E**, then tap **R**. Each pass started during Discharge gains 5 damage. Queue another pass during the dash or within 0.92 seconds afterward. Hold A or D to pick a side. Click to follow with a light attack. Switching elements ends the chain. Listen for a continuous electric arc on E and thunder on the first and last R passes.
 
-**Lightning.** Lock on, use **E**, then tap **R**. Each dash started during Discharge gains 5 damage. Press R during a dash to queue the next, or within 0.92 seconds of the pass ending. Hold A or D to pick a side. Click during a dash to follow with your weapon's light attack. The ultimate cooldown runs for six seconds from the most recent cast. Switching elements ends the lightning chain.
+**Fire.** Press **R** on the ground to rush up to 8 m. A clean opening launches the target. A guard stops the launch and a miss leaves fire where the dash ends. Tap **R**, **left mouse** or **J** once per extra aerial cut. Each adds 12 damage to the base 85. The greatsword has two openings and the other weapons have three. The combo finishes on its own if you wait.
+
+Launch a target within 2.5 seconds of Pyre Coil marking them for **SUNFALL +**. The ground fire lasts 3.2 seconds. All five pulses together deal 19 damage, or 34 when empowered. A separate burn follows the target out of the flames for up to four 3-damage ticks. Fresh hits refresh that burn.
 
 | Weapon | Aerial follow-up |
 |---|---|
@@ -93,7 +96,7 @@ Press **V** to cycle elements independently of your weapon. The top-left HUD sho
 | Twin blades | Four alternating passes through the target and a crossing finish |
 | Naginata | Spinning sweep, straight thrust and downward plunge |
 
-See the [combat handoff](COMBAT_README.md) for the commit map, tuning notes and playtest checklist.
+See the [commit and file map](COMBAT_README.md#commit-and-file-map), [tuning notes](COMBAT_README.md#where-to-tune) and [playtest checklist](COMBAT_README.md#verification-and-next-playtest).
 
 ## Where things are
 
