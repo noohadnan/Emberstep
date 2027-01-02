@@ -170,7 +170,20 @@ namespace Emberstep
 
         void OnMoment(CombatMoment moment, Vector3 point)
         {
-            if (moment == CombatMoment.Sunfall) Events.SendPowerupUsed("ability_sunfall", "combat");
+            string id = moment switch
+            {
+                CombatMoment.Sunfall => "ability_sunfall",
+                CombatMoment.Tidefall => "ability_tidefall",
+                CombatMoment.Faultline => "ability_faultline",
+                CombatMoment.Stormstep => "ability_stormstep",
+                CombatMoment.Firefront => "ability_firefront",
+                CombatMoment.Breaker => "ability_breaker",
+                CombatMoment.Rampart => "ability_rampart",
+                CombatMoment.RampartPush => "ability_rampart_push",
+                CombatMoment.Discharge => "ability_discharge",
+                _ => null
+            };
+            if (id != null) Events.SendPowerupUsed(id, "combat");
         }
 
         void OnWeaponChanged(Weapon weapon) => Events.SendSelectionChanged("weapon", weapon.TelemetryId);
