@@ -82,7 +82,10 @@ namespace Emberstep
 
         // What is playing
         string _key;
-        MotionClip _clip;
+        MotionClip _clip, _strokeClip;
+        int _stroke = -1;
+        readonly MotionPose _strokePose = new();
+        Vector3 _previousPace, _lean;
         HeroActionState _action;
         StrikePhase _phase;
         int _serial = -1;
@@ -183,11 +186,15 @@ namespace Emberstep
                 if (steering) fade = 0.068f;
                 else if (_hero.Free) fade = 0.16f;
             }
-            if (steering && player.Blade.Weight > 0f)
+            if (steering && player.Blade.Stroke != _stroke)
             {
                 var blade = player.Blade;
-                GuidedCut(blade.Aim, blade.Mirror, blade.Lead, blade.Weight, 0f);
+                _stroke = blade.Stroke;
+                _strokeClip = MotionLibrary.Pick(CutClip(blade.Direction));
+                if (blade.Linked) { changed = true; fade = .078f; }
             }
+            if (steering && player.Blade.Weight > 0f) SteeredCut(player.Blade);
+            Balance(dt);
             if (_hero.CurrentMove != null && _hero.CurrentMove.Sunfall) VaultPose();
             if (_hero is Duelist3D foe && foe.Captured != null) Toss(foe.Captured);
             bool paired = player != null && player.Combo.Active;
@@ -204,19 +211,77 @@ namespace Emberstep
             _cloth.Tick(dt, _floor);
         }
 
+        // Choose the take once per stroke so its hips, feet and elbow poles travel together.
+        string CutClip(Vector2 axis)
+        {
+            var w = _hero.Weapon;
+            if (axis.y < -.75f) return w.MotionId + "_over";
+            if (w == Armory.Greatsword)
+                return axis.y > .6f ? "gs_3" : axis.x > 0f ? "gs_1" : "gs_2";
+            if (w == Armory.Katana)
+                return axis.y > .4f || axis.x > .1f ? "kt_2" : axis.y < -.28f ? "kt_1" : "kt_3";
+            if (w.Dual) return axis.x > 0f ? "tb_2" : axis.y < -.25f ? "tb_1" : "tb_3";
+            return axis.x > 0f ? "ng_2" : "ng_1";
+        }
+
+        void SteeredCut(BladeGesture blade)
+        {
+            float t = blade.Progress;
+            float weight = blade.Weight;
+            float drive = blade.Countering ? .16f : .82f;
+            _strokeClip.Sample(Mathf.Lerp(_strokeClip.Start, _strokeClip.End, t + .24f * t * (1f - t)), _strokePose);
+            float body = drive * weight;
+            float foot = body * (1f - Mathf.InverseLerp(.05f, 1.65f, _pace.magnitude));
+            _stand.CopyFrom(_pose);
+            // Walking owns the stride. At rest the attack can lift the heel and plant a lead foot.
+            BlendLegs(_strokePose, foot);
+            _pose.Hips = Vector3.Lerp(_pose.Hips, _strokePose.Hips, body * .64f);
+            for (int i = 0; i < RightArmFirst + 4; i++)
+            {
+                if (i >= LeftLegFirst && i < RightArmFirst) continue;
+                _pose.Turn[i] = Quaternion.Slerp(_pose.Turn[i], _strokePose.Turn[i], body);
+            }
+            // Carry the ready grip with the changed ribcage until the hands extend.
+            Vector3 shift = Reach(_pose) - Reach(_stand);
+            for (int k = 0; k < (_hero.Weapon.Dual ? 2 : 1); k++) _pose.HiltAt[k] += shift;
+            GuidedCut(blade.Aim, blade.Mirror, blade.Lead, weight, 0f, blade);
+        }
+
+        // Lean into a push-off, then settle over the support foot. The hands follow the ribcage.
+        void Balance(float dt)
+        {
+            Vector3 acceleration = (_pace - _previousPace) / Mathf.Max(.005f, dt);
+            _previousPace = _pace;
+            bool moving = _hero.IsGrounded && _hero.WeaponDrawn && (_hero.Free || _hero.Attacking)
+                && _hero.CurrentMove?.Sunfall != true;
+            Vector3 want = moving ? Vector3.ClampMagnitude(_pace * 1.25f + acceleration * .16f, 8f) : Vector3.zero;
+            _lean = Vector3.Lerp(_lean, want, 1f - Mathf.Exp(-14f * dt));
+            if (!moving || _lean.sqrMagnitude < .001f) return;
+            _stand.CopyFrom(_pose);
+            _pose.Hips.y -= .0045f * _lean.magnitude;
+            Vector3 bend = new Vector3(_lean.z, -_lean.x * .45f, -_lean.x);
+            for (int i = 0; i <= HeadIndex; i++)
+            {
+                float share = i <= ChestIndex ? .4f + i * .2f : 1f - (i - ChestIndex) * .24f;
+                _pose.Turn[i] = Quaternion.Euler(bend * share) * _pose.Turn[i];
+            }
+            Rebase(_stand, 1f);
+        }
+
         // Lead with the hips and chest, extend through contact, then fold back into the moving stance.
-        void GuidedCut(Vector2 aim, float mirror, float lead, float weight, float dive)
+        void GuidedCut(Vector2 aim, float mirror, float lead, float weight, float dive, BladeGesture blade = null)
         {
             var w = _hero.Weapon;
             float twist = (aim.x + lead) * (w.Dual ? (1f + mirror) * 0.5f : 1f);
             float extend = 1f - Mathf.Clamp01(aim.magnitude);
+            float natural = blade != null && !blade.Countering ? 1f : 0f;
             _stand.CopyFrom(_pose);
-            _pose.Hips += new Vector3(twist * 0.055f, -0.065f, extend * 0.08f) * weight;
+            _pose.Hips += new Vector3(twist * 0.055f, -0.065f, extend * 0.08f) * (weight * (1f - natural * .55f));
             for (int i = 0; i <= HeadIndex; i++)
             {
                 float share = i <= ChestIndex ? 0.38f + 0.62f * i / ChestIndex : 1f - (i - ChestIndex) * 0.24f;
                 Vector3 bend = new Vector3(6f - aim.y * 10f + dive * 20f, twist * 29f, -twist * 6f);
-                _pose.Turn[i] = Quaternion.Euler(bend * (weight * share)) * _pose.Turn[i];
+                _pose.Turn[i] = Quaternion.Euler(bend * (weight * share * (1f - natural * .62f))) * _pose.Turn[i];
             }
             Rebase(_stand, 1f);
             Vector3 chest = Reach(_pose);
@@ -227,9 +292,16 @@ namespace Emberstep
                 float reach = w == Armory.Naginata ? 0.34f : w.Dual ? 0.44f : 0.38f;
                 Vector3 hands = chest + new Vector3(side * 0.22f + x * 0.24f,
                     -0.08f + aim.y * 0.22f + side * 0.055f - dive * 0.10f, reach + 0.095f * extend);
+                if (natural > 0f)
+                {
+                    Vector3 baked = Grip(_strokePose, k) - Reach(_strokePose);
+                    hands = Vector3.Lerp(hands, chest + baked, (w.Dual ? .16f : .37f) * (1f - .62f * extend));
+                    hands.z += .04f * extend;
+                }
                 float down = Mathf.Asin(Mathf.Clamp01((hands.y - 0.06f) / (w.Length - w.GripLeft))) * Mathf.Rad2Deg;
                 float pitch = Mathf.Max(-down, 2f + 46f * aim.y - 17f * dive);
                 float yaw = x * (w == Armory.Naginata ? 47f : w.Dual ? 57f : 51f);
+                yaw += x * natural * (w == Armory.Greatsword ? 24f : 14f);
                 Vector3 grip = Vector3.Lerp(Grip(_pose, k), hands, weight);
                 _pose.HiltTurn[k] = Quaternion.Slerp(_pose.HiltTurn[k], Quaternion.Euler(90f - pitch, yaw, 0f), weight);
                 _pose.HiltAt[k] += grip - Grip(_pose, k);
