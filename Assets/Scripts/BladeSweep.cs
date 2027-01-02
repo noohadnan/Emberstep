@@ -86,7 +86,7 @@ namespace Emberstep
                     if (_serial != serial) ResetStroke(serial);
                     _targets.Clear();
                     _targets.AddRange(Fighter.Targets);
-                    for (int i = 0; i < hands && player.Steering; i++) Trace(i, player.Weapon.Lights[0], true);
+                    for (int i = 0; i < hands && player.Steering && player.Blade.Cutting; i++) Trace(i, player.Weapon.Lights[0], true);
                 }
                 for (int i = 0; i < hands; i++) _previous[i] = Read(i);
             }
@@ -232,8 +232,14 @@ namespace Emberstep
                     if (!contact || Occluded(point)) continue;
                     touched.Add(target);
                     Resolve(move, target, point, cut);
+                    if (manual && !hero.Blade.Cutting) return;
                     if (move.Sunfall) { _finished = true; return; }
                     if (action != _owner.ActionSerial) return;
+                }
+                if (manual && _struckWall)
+                {
+                    hero.Blade.Deflect();
+                    return;
                 }
             }
             _previous[hand] = to;
@@ -252,6 +258,8 @@ namespace Emberstep
             var result = _owner.Land(move, target, point, cut, intercepted);
             if (result == StrikeResult.Evaded || result == StrikeResult.Missed) return;
             bool clash = result == StrikeResult.Parried || result == StrikeResult.Blocked || result == StrikeResult.GuardBroken;
+            if (result == StrikeResult.Blocked && _owner is PlayerController3D player && player.Steering)
+                player.Blade.Deflect();
             if (!move.Sunfall && !clash)
             {
                 // Carry some of the resistance back up the striking arm at the real contact.
@@ -285,6 +293,7 @@ namespace Emberstep
                 }
                 bool wood = col.TryGetComponent(out StrikeProp prop);
                 if (!wood && (col.isTrigger || _struckWall || !(col is BoxCollider || col is MeshCollider))) continue;
+                if (!wood && col.GetComponentInParent<TrainingDummy3D>() != null) continue;
                 _scenery.Add(col);
                 Vector3 point = col.ClosestPoint(edge);
                 if (col.Raycast(new Ray(edge, tip - edge), out var hit, Vector3.Distance(edge, tip) + 0.1f)) point = hit.point;

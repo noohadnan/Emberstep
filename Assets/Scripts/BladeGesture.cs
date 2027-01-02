@@ -28,6 +28,8 @@ namespace Emberstep
         Vector2 _input, _axis, _bend, _pending;
         float _pressed, _start, _lastInput, _windup, _swing, _recovery;
         bool _active, _spent, _released;
+        float _caughtAt, _caughtProgress, _caughtWeight;
+        Vector2 _caughtAim;
 
         public void Press()
         {
@@ -47,8 +49,13 @@ namespace Emberstep
 
         public void Deflect()
         {
+            if (!_active || _spent) return;
             Cutting = false;
             _spent = true;
+            _caughtAt = Time.time;
+            _caughtProgress = Progress;
+            _caughtWeight = Weight;
+            _caughtAim = Aim;
         }
 
         // A quick tap still plays a normal combo. A flick finishes its arc after release.
@@ -62,7 +69,7 @@ namespace Emberstep
             if (_input.sqrMagnitude > 0f)
             {
                 _lastInput = Time.unscaledTime;
-                if (!_active || (Progress > 0.40f && Vector2.Dot(_axis, _input.normalized) < -0.35f))
+                if (!_active || _spent || (Progress > 0.40f && Vector2.Dot(_axis, _input.normalized) < -0.35f))
                     _pending += _input;
             }
             if (!Steering && ready && (_pending.magnitude >= _threshold || Crossed || Time.unscaledTime - _pressed > 0.16f))
@@ -108,6 +115,17 @@ namespace Emberstep
                 Step = 0f;
                 return false;
             }
+            if (_spent)
+            {
+                // Rebound along the incoming path. A stopped edge never sweeps through the guard.
+                float recoil = Mathf.Clamp01((Time.time - _caughtAt) / (.115f + _recovery * .62f));
+                float kick = Mathf.SmoothStep(0f, 1f, recoil * 2.6f);
+                Progress = Mathf.Max(0f, _caughtProgress - .14f * kick);
+                Aim = Vector2.ClampMagnitude(_caughtAim - _axis * (.33f * kick) + Vector2.up * (.13f * kick), 1f);
+                Weight = _caughtWeight * (1f - Mathf.SmoothStep(0f, 1f, (recoil - .20f) / .80f));
+                if (recoil >= 1f) _active = false;
+                return false;
+            }
             float age = Time.time - _start;
             float previous = start ? -1f : Progress;
             Progress = Mathf.Clamp01((age - _windup) / _swing);
@@ -116,7 +134,7 @@ namespace Emberstep
                 _bend = Vector2.ClampMagnitude(_bend + _input - _axis * Vector2.Dot(_axis, _input), 0.48f);
             Mirror = Mathf.MoveTowards(Mirror, Crossed ? -1f : 1f, dt * 17f);
             float arc = Mathf.SmoothStep(-1f, 1f, Progress);
-            Step = _counter || _spent ? Step : Mathf.SmoothStep(0f, 1f, (age - _windup * .36f) / (_windup * .64f + _swing * .56f));
+            Step = _counter ? 0f : Mathf.SmoothStep(0f, 1f, (age - _windup * .36f) / (_windup * .64f + _swing * .56f));
             Aim = _axis * arc + _bend * (1f - arc * arc);
             if (_counter) Aim = Aim * 0.45f + Vector2.up * 0.32f;
             Cutting = !_spent && Progress > 0.03f && previous < 0.97f;
