@@ -6,7 +6,7 @@ namespace Emberstep
     /// <summary>
     /// Brings the walled town to life: villagers walking their routes and stopping on the way, people at work who turn to a passing hero,
     /// drifting autumn maple leaves around the hero, soaring birds above the rooftops, and warm forge hearth embers.
-    /// NPCs are purely atmospheric and never implement IStrikeTarget.
+    /// Routes pause while an elemental effect controls the character.
     /// </summary>
     public class TownLife : MonoBehaviour
     {
@@ -30,6 +30,7 @@ namespace Emberstep
             public Quaternion baseRotation;
             public float phase;
             public bool lookAtHero = true;
+            [NonSerialized] public Townsfolk body;
         }
 
         struct SkyBird
@@ -64,6 +65,10 @@ namespace Emberstep
 
         void Awake()
         {
+            StrikeProp.Prepare(GameObject.Find("Arena_CircularCourtyard/Environment/Props"));
+            TownStructure.Prepare(transform);
+            foreach (var npc in stationaryNpcs)
+                if (npc?.root != null) npc.body = npc.root.GetComponent<Townsfolk>();
             CreateAmbientLeaves();
             CreateSkyBirds();
             CreateForgeAmbience();
@@ -102,10 +107,12 @@ namespace Emberstep
             {
                 var w = walkers[i];
                 if (w == null || w.root == null || w.route == null || w.route.Length == 0) continue;
+                if (w.body != null && w.body.Impact.Stopped) { w.body.Pace = w.pace = 0f; continue; }
                 int idx = Mathf.Clamp(w.index, 0, w.route.Length - 1);
                 Vector3 pos = w.root.position, way = w.route[idx] - pos;
                 way.y = 0f;
                 float dist = way.magnitude, want = w.speed;
+                if (w.body != null && w.body.Impact.Slowed) want *= PlayerController3D.WaterSpeed;
 
                 if (w.waitTimer > 0f) { w.waitTimer -= dt; want = 0f; }
                 else if (dist < 0.2f)
@@ -123,13 +130,14 @@ namespace Emberstep
                     for (int k = 0; k < walkers.Length && want > 0f; k++)
                     {
                         var o = walkers[k];
-                        if (k == i || o == null || o.root == null) continue;
+                        if (k == i || o == null || o.root == null || (o.body != null && o.body.Impact.Down)) continue;
                         Vector3 gap = o.root.position - pos;
                         if (gap.sqrMagnitude < 1.7f && Vector3.Dot(o.root.forward, w.root.forward) > 0.3f && Blocks(gap, dir, 1.3f)) want = Mathf.Min(want, o.pace * 0.85f);
                     }
                     w.root.rotation = Quaternion.Slerp(w.root.rotation, Quaternion.LookRotation(dir), 1f - Mathf.Exp(-4.5f * dt));
                 }
-                w.pace = Mathf.MoveTowards(w.pace, want, dt * 2.4f);
+                bool startled = w.body != null && w.body.Startled;
+                w.pace = Mathf.MoveTowards(w.pace, startled ? 0f : want, dt * (startled ? 9f : 2.4f));
                 if (dist > 0.01f) w.root.position = pos + way / dist * Mathf.Min(dist, w.pace * dt);
                 if (w.body != null) w.body.Pace = w.pace;
             }
@@ -148,6 +156,7 @@ namespace Emberstep
             {
                 var s = stationaryNpcs[i];
                 if (s == null || s.root == null || !s.lookAtHero) continue;
+                if (s.body != null && s.body.Impact.Stopped) continue;
                 Quaternion want = s.baseRotation;
                 Vector3 toHero = heroPos - s.root.position;
                 toHero.y = 0f;

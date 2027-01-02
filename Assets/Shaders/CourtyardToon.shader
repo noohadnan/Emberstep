@@ -3,9 +3,12 @@ Shader "Emberstep/CourtyardToon"
     Properties
     {
         _BaseColor ("Base Color", Color) = (0.85, 0.85, 0.85, 1)
+        [HideInInspector] _Fracture ("Impact position and damage", Vector) = (0,0,0,0)
+        [HideInInspector] _Inward ("Impact direction", Vector) = (0,0,0,0)
         [MainTexture] _BaseMap ("Painted Texture", 2D) = "white" {}
         _ShadowTint ("Shadow Tint", Color) = (0.28, 0.20, 0.36, 1)
         _RimColor ("Rim Color", Color) = (1.0, 0.90, 0.82, 1)
+        _SteelGlint ("Polished Steel", Range(0, 1)) = 0
         _RimStrength ("Rim Strength", Range(0, 1)) = 0.28
         _RimPower ("Rim Power", Range(1, 8)) = 3.5
         _RimTrueEdge ("Rim Only On Real Edges (moving cloth)", Range(0, 1)) = 0
@@ -76,6 +79,7 @@ Shader "Emberstep/CourtyardToon"
             float _LayerScale;
             half  _LayerAmount;
             half  _LayerVertex;
+            half  _SteelGlint;
             half  _RimStrength;
             half  _RimPower;
             half  _RimTrueEdge;
@@ -90,7 +94,12 @@ Shader "Emberstep/CourtyardToon"
             float4 _JointA;
             float4 _JointB;
             float _JointTwist;
+            float4 _Fracture;
+            float4 _Inward;
         CBUFFER_END
+
+        // XYZ is the current centre of the flame. W is zero outside Sunfall.
+        float4 _SunfallLight;
 
         float2 Turn(float2 v, float angle) { float s, c; sincos(angle, s, c); return float2(c * v.x + s * v.y, c * v.y - s * v.x); }
 
@@ -114,6 +123,16 @@ Shader "Emberstep/CourtyardToon"
         // Shared by every pass so shadows and depth sway with the visible surface.
         float3 ApplyWind(float3 positionWS, half mask)
         {
+            // Localized buckling. All passes share this deformation, including depth and shadows.
+            if (_Fracture.w > 0)
+            {
+                float3 delta = positionWS - _Fracture.xyz;
+                float dent = saturate(1 - length(delta.xz) / (2.6 + 2.1 * _Fracture.w));
+                float height = saturate(positionWS.y * .52);
+                float load = dent * height * _Fracture.w;
+                positionWS += _Inward.xyz * (.78 * load);
+                positionWS.y -= load * (.42 + saturate(delta.y * .34) * 1.7);
+            }
             float phase = dot(positionWS, float3(0.55, 0.35, 0.45));
             float gust = sin(_Time.y * 0.9 + phase * 0.35) * 0.6 + 0.4;
             float3 sway = float3(sin(_Time.y * 1.7 + phase), 0.35 * sin(_Time.y * 2.3 + phase * 1.6), cos(_Time.y * 1.4 + phase * 1.2));
@@ -235,6 +254,24 @@ Shader "Emberstep/CourtyardToon"
                 albedo = Weather(albedo, tint, IN, N);
                 #endif
 
+                if (_Fracture.w > 0)
+                {
+                    // Split plaster radiates from the collision point, with a chipped, dark centre.
+                    float3 delta = IN.positionWS - _Fracture.xyz;
+                    float2 plane = float2(dot(delta.xz,float2(_Inward.z,-_Inward.x)),delta.y);
+                    float grit = SAMPLE_TEXTURE2D(_BreakupMap,sampler_BaseMap,plane*.49).r;
+                    float r = length(delta) + (grit-.5)*.48;
+                    float radius = 1.36 + 2.17 * _Fracture.w;
+                    float a = atan2(plane.y,plane.x+.0001);
+                    float vein = abs(sin(6*a + .86*sin(3*a) + .58*sin(7*r) + 2.1*grit));
+                    float edge = 1-smoothstep(.023,.13,vein*max(.48,r));
+                    float patch = 1-smoothstep(radius*.21,radius*.57,r+.28*sin(5*a));
+                    float mask = 1-smoothstep(radius*.49,radius,r);
+                    albedo *= 1 - mask * (.39+.24*grit);
+                    albedo = lerp(albedo,half3(.098,.054,.039)*(.47+grit),patch);
+                    albedo *= 1 - .94 * edge * mask;
+                }
+
                 Light mainLight = GetMainLight(TransformWorldToShadowCoord(IN.positionWS));
 
                 // The texture's own values push the band edge around, so it breaks up like a brush stroke.
@@ -272,15 +309,39 @@ Shader "Emberstep/CourtyardToon"
                 }
                 #endif
 
-                half fresnel = smoothstep(0.32, 0.42, pow(1.0 - saturate(dot(N, V)), _RimPower));
+                // Filter thin ink rims over the pixel footprint to reduce shimmer during fast turns.
+                half edge = pow(1.0 - saturate(dot(N, V)), _RimPower);
+                half aa = clamp(fwidth(edge) * 0.5, 0.05, 0.2);
+                half fresnel = smoothstep(0.37 - aa, 0.37 + aa, edge);
                 // Folded cloth can carry a normal that points away from the eye in the middle of a face: that is no edge
                 half facing = abs(dot(normalize(cross(ddx(IN.positionWS), ddy(IN.positionWS))), V));
                 fresnel *= 1.0 - _RimTrueEdge * smoothstep(0.30, 0.50, facing);
                 color += _RimColor.rgb * fresnel * _RimStrength * saturate(bandMid * shadow + 0.35);
 
+                // A narrow reflected sky band crosses polished faces as the wrist rolls.
+                if (_SteelGlint > 0.0)
+                {
+                    float3 reflected = reflect(-V, N);
+                    half stripe = abs(dot(reflected, float3(0.38, 0.89, -0.25)) - 0.52);
+                    half width = min(0.07, fwidth(stripe));
+                    half glint = 1.0 - smoothstep(0.025, 0.09 + width, stripe);
+                    color += _SteelGlint * (0.45 + 0.55 * shadow) * glint * half3(0.85, 0.94, 1.0);
+                }
+
                 color += _EmissionColor.rgb * lerp(half3(1, 1, 1), tex.rgb * tex.rgb, _EmissionFromMap);
 
                 color = MixFog(color, IN.uvFog.z);
+                if (_SunfallLight.w > 0.001)
+                {
+                    float3 offset = _SunfallLight.xyz - IN.positionWS;
+                    float d2 = dot(offset, offset);
+                    float facingFire = saturate(dot(N, offset * rsqrt(d2 + 0.01)) * 0.75 + 0.25);
+                    half amount = _SunfallLight.w;
+                    color *= lerp(half3(1,1,1), half3(.32,.21,.34), amount);
+                    half falloff = saturate(1 - d2 * .025) / (1 + .55 * d2);
+                    color += (albedo * 1.6 + .14) * half3(2.6,.55,.055) * amount * falloff * facingFire;
+                    color += half3(1,.25,.015) * amount * falloff * pow(1-saturate(dot(N,V)),3) * 1.5;
+                }
                 return half4(color, 1.0);
             }
             ENDHLSL

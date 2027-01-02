@@ -14,7 +14,7 @@ namespace Emberstep
     }
 
     /// <summary>Everything in a duel worth a sound, a spark or a word on screen.</summary>
-    public enum CombatMoment { Parry, Block, GuardBreak, Hurt, PerfectDodge, Peril, Glint, Art, Heal, Swap, Finisher, Denied, HeroFell, DuelistFell }
+    public enum CombatMoment { Parry, Block, GuardBreak, Hurt, PerfectDodge, Peril, Glint, Art, Heal, Swap, Finisher, Denied, HeroFell, DuelistFell, Sunfall, Tidefall, Faultline, Stormstep, Firefront, Breaker, Rampart, RampartPush, Discharge, Freeze }
 
     /// <summary>
     /// Single run-state owner for the greatsword combat sandbox.

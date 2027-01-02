@@ -19,8 +19,9 @@ namespace Emberstep
 
         AudioSource _ambientSource;
         AudioSource _sfxSource;
+        ElementAudio _elements;
 
-        AudioClip _ambientClip;
+        AudioClip _ambientClip, _ignition, _fireBurst;
         AudioClip _uiClickClip;
         AudioClip _lightSwingClip;
         AudioClip _heavyWindupClip;
@@ -56,6 +57,9 @@ namespace Emberstep
             _sfxSource.playOnAwake = false;
 
             _ambientClip = SynthCourtyardAmbient();
+            _ignition = FireSound(true);
+            _fireBurst = FireSound(false);
+            _elements = new ElementAudio(gameObject);
             _uiClickClip = SynthUiClick();
             _lightSwingClip = SynthLightSwing();
             _heavyWindupClip = SynthHeavyWindup();
@@ -88,6 +92,7 @@ namespace Emberstep
             {
                 GameLoop.Instance.StateChanged += OnStateChanged;
                 GameLoop.Instance.Moment += OnMoment;
+                GameLoop.Instance.SandboxReset += _elements.Stop;
             }
         }
 
@@ -97,7 +102,9 @@ namespace Emberstep
             {
                 GameLoop.Instance.StateChanged -= OnStateChanged;
                 GameLoop.Instance.Moment -= OnMoment;
+                if (_elements != null) GameLoop.Instance.SandboxReset -= _elements.Stop;
             }
+            _elements?.Dispose();
             if (Instance == this) Instance = null;
         }
 
@@ -123,13 +130,30 @@ namespace Emberstep
         void OnStateChanged(RunState state)
         {
             _isPaused = state == RunState.Paused;
+            _elements.Pause(_isPaused);
             ApplyVolumes();
         }
 
+        internal void PlayTerrain(ElementAudio.Cue cue, float gain = 1f) => _elements.Play(cue, SfxVolume * gain);
+        // Only a dash can launch thunder. Discharge is one continuous electrical field.
+        internal void PlayStormstep(int beat)
+        {
+            if (beat == 8) _elements.Play(ElementAudio.Cue.Thunder, SfxVolume * .86f, .84f);
+            else if (beat == 1) _elements.Play(ElementAudio.Cue.Thunder, SfxVolume * .78f);
+            else if (beat == 4 || beat == 6) _elements.Play(ElementAudio.Cue.Bolt, SfxVolume * .36f, 1.12f);
+            else _elements.Play(ElementAudio.Cue.Arc, SfxVolume * .47f, 1.48f - beat * .055f);
+        }
+
+        internal void PlayIce() => PlayTerrain(ElementAudio.Cue.Ice, .92f);
+
+        public void PlayDrawRing() => PlayClip(_glintClip, .48f, .72f, .83f);
+        public void PlayFireBurst() => PlayClip(_fireBurst, 0.95f, 0.97f, 1.03f);
         public void PlayLightSwing() => PlayClip(_lightSwingClip, 0.85f, 0.94f, 1.08f);
         public void PlayHeavyWindup() => PlayClip(_heavyWindupClip, 0.55f, 0.96f, 1.03f);
         public void PlayHeavySwingWhoosh() => PlayClip(_heavySwingClip, 0.95f, 0.94f, 1.02f);
         public void PlayHeavyGroundImpact() => PlayClip(_heavyImpactClip, 1.0f, 0.95f, 1.03f);
+        public void PlayBodyImpact(bool heavy) => PlayClip(_hurtClip, heavy ? 0.95f : 0.65f, heavy ? 0.78f : 0.98f, heavy ? 0.88f : 1.15f);
+        public void PlaySurfaceImpact(bool wood) => PlayClip(wood ? _dummyLightClip : _blockClip, 0.56f, 0.84f, 1.12f);
         public void PlayDummyImpact(bool heavy) => PlayClip(heavy ? _dummyHeavyClip : _dummyLightClip, heavy ? 0.95f : 0.78f, 0.93f, 1.07f);
         public void PlayDodgeRoll() => PlayClip(_dodgeRollClip, 0.65f, 0.94f, 1.08f);
         public void PlayUiClick() => PlayClip(_uiClickClip, 0.75f, 0.97f, 1.04f);
@@ -138,6 +162,9 @@ namespace Emberstep
         {
             switch (moment)
             {
+                case CombatMoment.Tidefall: PlayTerrain(ElementAudio.Cue.Swell, .74f); break;
+                case CombatMoment.Faultline: PlayTerrain(ElementAudio.Cue.Split, .84f); break;
+                case CombatMoment.Sunfall: PlayClip(_ignition, 0.72f, 1f, 1f); break;
                 case CombatMoment.Parry: PlayClip(_parryClip, 1.0f, 0.97f, 1.05f); break;
                 case CombatMoment.Block: PlayClip(_blockClip, 0.75f, 0.92f, 1.06f); break;
                 case CombatMoment.GuardBreak: PlayClip(_guardBreakClip, 1.0f, 0.97f, 1.03f); break;
@@ -252,6 +279,40 @@ namespace Emberstep
         }
 
         // DEEP heavy greatsword ground slam: sub-bass drop + heavy iron anvil clang + stone crack crunch
+        // A narrowing intake of air and the low pressure wave of a fireball breaking apart.
+        internal void PlayElement(Element element)
+        {
+            switch (element)
+            {
+                case Element.Lightning: PlayTerrain(ElementAudio.Cue.Stream, .73f); break;
+                case Element.Water: PlayTerrain(ElementAudio.Cue.Lash); break;
+                case Element.Earth: PlayTerrain(ElementAudio.Cue.Wall, .86f); break;
+                default: PlayFireBurst(); break;
+            }
+        }
+
+        static AudioClip FireSound(bool charge)
+        {
+            const int rate = 44100;
+            var data = new float[charge ? 21200 : 57000];
+            var random = new System.Random(charge ? 724 : 725);
+            float bass = 0f, flame = 0f, phase = 0f, crackle = 0f;
+            for (int i = 0; i < data.Length; i++)
+            {
+                float t = (float)i / data.Length;
+                float air = (float)random.NextDouble() * 2f - 1f;
+                bass += (air - bass) * 0.019f;
+                flame += (air - flame) * (charge ? 0.035f + 0.12f * t : 0.15f);
+                phase += (2f * Mathf.PI / rate) * (charge ? 44f + 130f * t * t : 38f + 105f * Mathf.Exp(-t * 25f));
+                if (random.NextDouble() < 0.0015) crackle = 0.58f;
+                crackle *= 0.978f;
+                float wave = charge ? (bass * 3f + flame + 0.16f * Mathf.Sin(phase)) * t * t
+                    : 0.84f * Mathf.Sin(phase) * Mathf.Exp(-t * 10f) + (3.8f * bass + 0.7f * flame + air * crackle) * Mathf.Exp(-t * 3.5f);
+                data[i] = (float)System.Math.Tanh(wave) * Fade(i, data.Length, rate);
+            }
+            return MakeClip(charge ? "Ignition" : "FireBurst", data, rate);
+        }
+
         static AudioClip SynthHeavyGroundImpact()
         {
             const int rate = 44100;

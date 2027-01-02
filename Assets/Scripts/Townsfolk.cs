@@ -5,7 +5,7 @@ namespace Emberstep
 {
     /// <summary>
     /// One villager: plays the generated everyday movements (MotionLibrary, town_*) on the 23 joints of a townsfolk model.
-    /// A light cousin of HeroPose with no cloth chains or combat. People far off move at a lower rate and unseen ones not at all.
+    /// A light cousin of HeroPose with no cloth chains. People far off move at a lower rate and unseen ones not at all.
     /// </summary>
     public class Townsfolk : MonoBehaviour
     {
@@ -36,9 +36,25 @@ namespace Emberstep
         float _clock, _stride, _walking, _owed;
         int _turn;
         bool _posed;
+        float _startled;
+        Vector3 _lean;
+
+        /// <summary>Duck away from passing steel, without participating in combat or scoring.</summary>
+        internal void Flinch(Vector3 source)
+        {
+            Vector3 away = transform.InverseTransformDirection(transform.position - source);
+            away.y = 0f;
+            _lean = away.normalized;
+            _startled = 0.8f;
+        }
+
+        internal TownImpact Impact { get; private set; }
+
+        public bool Startled => _startled > 0.25f;
 
         void Awake()
         {
+            Impact = gameObject.AddComponent<TownImpact>();
             MotionLibrary.Has("idle"); // reads the files, and with them the joint order
             var names = MotionLibrary.Joints;
             int n = names.Length;
@@ -64,12 +80,13 @@ namespace Emberstep
 
         void LateUpdate()
         {
+            if (_posed && (Impact.Held || (Impact.Down && Impact.FallWeight >= 1f))) return;
             _owed += Time.deltaTime;
             var cam = Camera.main;
             if (cam == null || _owed <= 0f) return;
             float away = (cam.transform.position - transform.position).sqrMagnitude;
             int every = away < Near * Near ? 1 : away < Far * Far ? 2 : 5;
-            if (_posed && ((Time.frameCount + _turn) % every != 0 || !Seen())) return;
+            if (_posed && _startled <= 0f && ((Time.frameCount + _turn) % every != 0 || !Seen())) return;
             _posed = true; // everyone is posed once straight away, so nobody is ever met in the rest pose
             float dt = Mathf.Min(_owed, 0.25f);
             _owed = 0f;
@@ -85,9 +102,29 @@ namespace Emberstep
                 _pose.Blend(_step, Mathf.SmoothStep(0f, 1f, _walking));
             }
             if (curious && away < Near * Near) Glance(dt);
+            if (_startled > 0f)
+            {
+                _startled = Mathf.Max(0f, _startled - dt);
+                float w = Mathf.SmoothStep(0f, 1f, (0.8f - _startled) / 0.10f) * Mathf.SmoothStep(0f, 1f, _startled / 0.56f);
+                Vector3 bend = new Vector3(13f + _lean.z * 16f, -_lean.x * 18f, -_lean.x * 19f);
+                for (int i = 1; i <= Head; i++)
+                    _pose.Turn[i] = Quaternion.Euler(bend * (w * i / Head)) * _pose.Turn[i];
+                if (holds == Prop.None)
+                {
+                    _pose.Turn[LeftArm] = Quaternion.Euler(-34f * w, 0f, -15f * w) * _pose.Turn[LeftArm];
+                    _pose.Turn[RightArm] = Quaternion.Euler(-34f * w, 0f, 15f * w) * _pose.Turn[RightArm];
+                }
+            }
             if (holds == Prop.Staff) HoldStaff();
             else if (holds == Prop.Broom) HoldBroom();
             else if (holds == Prop.Crate) HoldCrate();
+            if (Impact.Down)
+            {
+                float fall = Impact.FallWeight;
+                var turn = Quaternion.Euler(-83f*fall, 0f, 12f*fall);
+                _pose.Hips.y = Mathf.Lerp(_pose.Hips.y,.22f,fall);
+                for (int i=0;i<_bones.Length;i++) _pose.Turn[i] = turn * _pose.Turn[i];
+            }
             Apply();
         }
 

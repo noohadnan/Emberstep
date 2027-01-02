@@ -20,10 +20,12 @@ namespace Emberstep
         Vector3 _home, _wish;
         Quaternion _homeRotation;
         bool _awake, _lastOfString, _glinted, _counter;
-        float _guardUntil, _side = 1f;
+        float _guardUntil, _guardReady, _side = 1f;
         int _blocked;
 
         public int Bout { get; private set; }
+        internal bool CanCounter => _glinted && CurrentMove != null && !CurrentMove.Unblockable
+            && (Phase == StrikePhase.Windup || (Phase == StrikePhase.Swing && PhaseProgress < CurrentMove.HitAt + 0.1f));
         public bool Dueling => _awake && Health > 0f;
         public string Title => "ASHEN RONIN  ·  " + Weapon.Name;
         static PlayerController3D Hero => PlayerController3D.Hero;
@@ -51,12 +53,110 @@ namespace Emberstep
         protected override Transform AimTarget(float reach) => Hero != null ? Hero.transform : null;
         protected override bool Opposes(IStrikeTarget target) => ReferenceEquals(target, Hero);
 
+        internal SunfallCombo Captured { get; private set; }
+
+        internal bool Bound { get; private set; }
+
+        float _stunUntil, _slowUntil;
+        internal bool Slowed => Health > 0 && Time.time < _slowUntil;
+        protected override float MovementScale => Slowed ? PlayerController3D.WaterSpeed : 1f;
+        internal void Slow(float seconds) => _slowUntil = Mathf.Max(_slowUntil,Time.time+seconds);
+        internal bool Stunned => !Bound && Captured == null && Health > 0f && Time.time < _stunUntil;
+
+        // Hits can extend a stagger, but never shorten guard break or steal a cinematic capture.
+        internal void Stun(float duration)
+        {
+            if (Bound || Captured != null || GuardBroken || !CanBeStruck || Invulnerable ||
+                Time.time + duration <= _stunUntil) return;
+            if (!_awake) Wake();
+            _stunUntil = Time.time + duration;
+            _guardUntil = 0f;
+            _wish = _stride = Vector3.zero;
+            _glinted = _counter = false;
+            React(HeroActionState.Hurt,duration);
+        }
+
+        internal void BindElement()
+        {
+            if (!_awake) Wake();
+            Interrupt();
+            _stunUntil = 0f;
+            Bound = true;
+            CurrentAction = HeroActionState.Hurt;
+            ActionSeconds = 1.8f;
+            _wish = _stride = _push = _velocity = Vector3.zero;
+            _guardUntil = 0f;
+        }
+
+        internal void UnbindElement()
+        {
+            if (!Bound) return;
+            Bound = false;
+            _push = _velocity = Vector3.zero;
+            if (Health > 0f && isActiveAndEnabled) React(HeroActionState.Hurt, .16f);
+        }
+
+        internal void Launch(SunfallCombo combo)
+        {
+            Interrupt();
+            Bound = false;
+            _stunUntil = 0f;
+            Captured = combo;
+            CurrentAction = HeroActionState.Hurt;
+            ActionSeconds = SunfallCombo.Finish;
+            _wish = _stride = _push = _velocity = Vector3.zero;
+            _guardUntil = 0f;
+        }
+
+        internal void Shove(Vector3 dir, float speed) => _push = dir * speed;
+
+        internal void Carry(Vector3 at) => Motor(Vector3.zero, at - transform.position);
+
+        internal void Release(SunfallCombo combo)
+        {
+            if (Captured != combo) return;
+            Captured = null;
+            _push = _velocity = Vector3.zero;
+            if (Health > 0f && isActiveAndEnabled) React(HeroActionState.Hurt, 0.48f);
+        }
+
         void Update()
         {
+            if (Bound || Captured != null) { UpdateSecondary(); return; }
             if (Playing && !_awake && Health > 0f && Hero != null && Hero.CanBeStruck && FlatDistance(Hero.transform) < wakeDistance) Wake();
 
-            Vector3 wish = Playing && Free && _awake ? _wish : Vector3.zero;
-            if (Free && _awake) FaceToward(Hero.transform, 9f);
+            Vector3 wish = Vector3.zero;
+            if (Playing && _awake && Hero != null)
+            {
+                if (Free)
+                {
+                    FaceToward(Hero.transform, 9f);
+                    float range = FlatDistance(Hero.transform);
+                    if (Time.time >= _guardReady && Hero.Threatening && range < Hero.Weapon.Length + 1.55f
+                        && Vector3.Dot(transform.forward, Hero.transform.forward) < -.28f)
+                    {
+                        _guardUntil = Time.time + .40f;
+                        _guardReady = Time.time + 1.24f * Haste;
+                    }
+                    wish = Time.time < _guardUntil ? _wish * .42f - transform.forward * .36f : _wish;
+                }
+                else if (Attacking && CurrentMove != null && !CurrentMove.Unblockable)
+                {
+                    // Carry the circling foot into the windup. Plant before the glint and commit to the line.
+                    if (Phase == StrikePhase.Windup && !_glinted)
+                    {
+                        float advance = Mathf.Clamp(FlatDistance(Hero.transform) - Weapon.Length - .72f, -.58f, .92f);
+                        wish = (transform.forward * advance + transform.right * (_side * strafeSpeed * .68f))
+                            * (1f - Mathf.SmoothStep(0f, 1f, PhaseProgress));
+                    }
+                    else if (Phase == StrikePhase.Recover && _lastOfString)
+                    {
+                        float give = Mathf.Clamp01(Weapon.Length + 1.14f - FlatDistance(Hero.transform));
+                        wish = transform.right * (_side * .53f) - transform.forward * give;
+                        FaceToward(Hero.transform, 4.5f);
+                    }
+                }
+            }
             if (Playing) Motor(wish); else _stride = Vector3.zero;
             if (Free) CurrentAction = Time.time < _guardUntil ? HeroActionState.Block : _stride.sqrMagnitude > 0.2f ? HeroActionState.Run : HeroActionState.Idle;
             UpdateSecondary();
@@ -76,13 +176,14 @@ namespace Emberstep
             if (!_counter) yield return Circle(pause);
             while (Hero != null && Hero.CanBeStruck)
             {
-                for (float t = 0f; t < 2.5f && FlatDistance(Hero.transform) > Weapon.Lights[0].Range + 1.3f; t += Time.deltaTime)
+                for (float t = 0f; t < 2.5f && FlatDistance(Hero.transform) > Weapon.Length + 1.55f; t += Time.deltaTime)
                 {
                     _wish = transform.forward * chaseSpeed;
                     yield return null;
                 }
                 _wish = Vector3.zero;
 
+                while (Time.time < _guardUntil) yield return null;
                 float roll = Random.value;
                 if (_counter) roll = 0.5f + roll * 0.5f;
                 _counter = false;
@@ -101,7 +202,10 @@ namespace Emberstep
             for (float t = 0f; t < seconds; t += Time.deltaTime)
             {
                 float d = FlatDistance(Hero.transform);
-                _wish = transform.right * (_side * strafeSpeed) + transform.forward * Mathf.Clamp((d - 3.4f) * 1.5f, -1.4f, 1.8f);
+                float beat = Mathf.Sin(Mathf.PI * t / seconds);
+                float distance = Weapon.Length + 1.38f + .46f * beat;
+                _wish = transform.right * (_side * strafeSpeed * (.68f + beat * .78f))
+                    + transform.forward * Mathf.Clamp((d - distance) * 1.85f, -1.55f, 2.05f);
                 yield return null;
             }
             _wish = Vector3.zero;
@@ -149,13 +253,13 @@ namespace Emberstep
 
         protected override Defence Defend(in Strike strike, bool facing)
         {
-            if (!_awake) return Defence.None;
-            return Free && facing && Random.value < 0.86f ? Defence.Block : Defence.None;
+            if (!_awake || Bound || Captured != null) return Defence.None;
+            return facing && CurrentAction == HeroActionState.Block ? Defence.Block : Defence.None;
         }
 
         protected override void OnDefended(Defence how, in Strike strike)
         {
-            _guardUntil = Time.time + 0.42f;
+            _guardUntil = Time.time + .32f;
             if (++_blocked < 4 || Guard - strike.GuardDamage <= 0f) return;
             _blocked = 0;
             _counter = true;
@@ -171,12 +275,23 @@ namespace Emberstep
             if (_lastOfString || s.Heavy) React(HeroActionState.Hurt, 1.25f);
         }
 
+        // Fire hurts without cancelling the opponent's recovery or next move.
+        internal void Burn(int damage, Vector3 point)
+        {
+            if (!CanBeStruck || Invulnerable) return;
+            Health = Mathf.Max(0f, Health - damage);
+            GameLoop.Instance.RecordDummyHit(point, damage, false);
+            if (Health <= 0f) OnKilled();
+            else if (!_awake) Wake();
+        }
+
         protected override void OnHurt(in Strike s)
         {
-            GameLoop.Instance.RecordDummyHit(transform.position + Vector3.up * 1.65f, Mathf.RoundToInt(s.Damage * (GuardBroken ? 1.25f : 1f)), s.Heavy);
-            AudioSynthManager.Instance?.PlayDummyImpact(s.Heavy);
-            if (Health <= 0f) return;
+            GameLoop.Instance.RecordDummyHit(s.Point, Mathf.RoundToInt(s.Damage * (GuardBroken ? 1.25f : 1f)), s.Heavy);
+            if (!s.SilentImpact) AudioSynthManager.Instance?.PlayBodyImpact(s.Heavy);
+            if (Health <= 0f || Bound || Captured != null) return;
             if (!_awake) { Wake(); return; }
+            if (Stunned) return;
             if (GuardBroken || (Attacking && (!s.Heavy || CurrentMove.Unblockable))) return; // light blows do not stop a committed attack
             if (CurrentAction == HeroActionState.Hurt && !s.Heavy) return;                    // no endless stun from quick strings
             React(HeroActionState.Hurt, s.Heavy ? 0.85f : 0.45f);
@@ -190,6 +305,7 @@ namespace Emberstep
         protected override void OnKilled()
         {
             Interrupt();
+            Bound = false;
             _awake = false;
             CurrentAction = HeroActionState.Down;
             GameLoop.Instance.Notify(CombatMoment.DuelistFell, Chest);
@@ -211,10 +327,13 @@ namespace Emberstep
 
         void GoHome()
         {
+            Captured = null;
+            _slowUntil = _stunUntil = 0f;
+            _guardReady = _guardUntil = 0f;
             Restore();
+            Bound = false;
             _awake = false;
             _wish = Vector3.zero;
-            _guardUntil = 0f;
             WeaponDrawn = false;
             Equip(Order[Bout % Order.Length]);
             Teleport(_home, _homeRotation);

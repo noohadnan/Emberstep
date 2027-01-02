@@ -12,8 +12,8 @@ namespace Emberstep
         public Fighter By;
         public int Damage;
         public float GuardDamage;
-        public bool Heavy, Unblockable;
-        public Vector3 Direction;
+        public bool Heavy, Unblockable, Intercepted, Sunfall, SilentImpact, Burning;
+        public Vector3 Direction, Point, Cut;
     }
 
     public interface IStrikeTarget
@@ -30,7 +30,9 @@ namespace Emberstep
     [RequireComponent(typeof(CharacterController))]
     public abstract class Fighter : MonoBehaviour, IStrikeTarget
     {
-        const float BodyRadius = 0.45f;
+        float _lungeStart, _lungeTime, _travel, _covered;
+        internal BladeSweep Sweep { get; private set; }
+        internal HeroPose Pose { get; private set; }
         public static readonly List<IStrikeTarget> Targets = new List<IStrikeTarget>();
 
         [Header("Fighter")]
@@ -59,8 +61,8 @@ namespace Emberstep
         MaterialPropertyBlock _block;
 
         public HeroActionState CurrentAction { get; protected set; } = HeroActionState.Idle;
-        public StrikePhase Phase { get; private set; }
-        public Move CurrentMove { get; private set; }
+        public StrikePhase Phase { get; protected set; }
+        public Move CurrentMove { get; protected set; }
         public Weapon Weapon { get; private set; } = Armory.Greatsword;
         public float Health { get; protected set; }
         public float Guard { get; protected set; }
@@ -77,7 +79,7 @@ namespace Emberstep
         /// <summary>How long the current action lasts; for an attack, its wind-up.</summary>
         public float ActionSeconds { get; protected set; }
         /// <summary>0 to 1 through the wind-up or the swing.</summary>
-        public float PhaseProgress { get; private set; }
+        public float PhaseProgress { get; protected set; }
         /// <summary>0 on leaving the ground, 1 on landing.</summary>
         public float AirProgress => Mathf.Clamp01(0.5f - _velocity.y / 11.6f);
         public Vector3 LocalStride => transform.InverseTransformDirection(Vector3.ProjectOnPlane(_stride, Vector3.up));
@@ -96,12 +98,15 @@ namespace Emberstep
         protected virtual void Awake()
         {
             _cc = GetComponent<CharacterController>();
+            Pose = GetComponent<HeroPose>();
             _skins = System.Array.FindAll(GetComponentsInChildren<Renderer>(true), r => r is SkinnedMeshRenderer || r is MeshRenderer);
+            Sweep = gameObject.AddComponent<BladeSweep>();
             _block = new MaterialPropertyBlock();
             Health = maxHealth;
             Guard = maxGuard;
             Equip(Weapon);
-            Trails(false);
+            if (swordTrail != null) swordTrail.emitting = false;
+            if (offhandTrail != null) offhandTrail.emitting = false;
         }
 
         protected virtual void OnEnable() => Targets.Add(this);
@@ -118,7 +123,7 @@ namespace Emberstep
 
         // ---- Attacks -------------------------------------------------------------------------------------------
 
-        /// <summary>Plays one move. Hits always resolve, even when a slow frame skips past the contact point.</summary>
+        /// <summary>The motor closes the gap before the cut. BladeSweep checks contact after both rigs have posed.</summary>
         protected IEnumerator Attack(Move m, float windup, float recover)
         {
             int serial = ++_serial;
@@ -133,74 +138,69 @@ namespace Emberstep
             PhaseProgress = 0f;
             Transform aim = AimTarget(m.Range + m.Lunge + 1.2f);
             float swing = m.Swing * Mathf.Lerp(1f, Weapon.Heft, 0.8f), contact = swing * m.HitAt;
-            for (float t = 0f; t < 1f; t += Time.deltaTime / Mathf.Max(0.01f, windup))
+            float start = Time.time;
+            float lead = Mathf.Min(windup * 0.55f, 0.16f);
+            _lungeStart = start + windup - lead;
+            _lungeTime = lead + swing * Mathf.Min(0.92f, m.HitAt + 0.12f);
+            float reach = Weapon.Length + (Weapon.Dual ? 0.22f : 0.30f);
+            if (m.Clip == "ng_sweep") reach = 1.58f; // keep the broadside of the polearm in reach of a retreating guard
+            _travel = m.Lunge * 0.20f;
+            _covered = 0f;
+            for (float t = 0f; t < 1f; t = (Time.time - start) / Mathf.Max(0.01f, windup))
             {
                 PhaseProgress = t;
                 float left = (1f - t) * windup;
-                if (left > 0.08f || windup < 0.2f) FaceToward(aim, 9f);
+                // Track a circling defender only until the front foot commits. A late sidestep still wins.
+                if (aim != null && _covered <= 0f)
+                    _travel = Mathf.Clamp(FlatDistance(aim) - reach, 0f, m.Lunge);
+                if (left > 0.06f || windup < 0.2f) FaceToward(aim, 14f);
                 WindupTick(m, left + contact);
                 yield return null;
             }
 
             Phase = StrikePhase.Swing;
+            WindupTick(m, Mathf.Min(0.34f, contact));
             if (m.Heavy) AudioSynthManager.Instance?.PlayHeavySwingWhoosh(); else AudioSynthManager.Instance?.PlayLightSwing();
-            Trails(true, m.Unblockable ? Palette.SlashHeavyEdge : m.Heavy ? Palette.SlashHeavyCore : Palette.SlashLight);
-
-            float gap = aim != null ? FlatDistance(aim) - BodyRadius : m.Range;
-            float travel = aim != null ? Mathf.Clamp(gap - m.Range * 0.6f, 0f, m.Lunge * 0.65f) : m.Lunge * 0.2f;
-            int landed = 0;
-            for (float t = 0f; t < 1f; t += Time.deltaTime / swing)
+            float swingStart = start + windup;
+            for (float elapsed = Time.time - swingStart; elapsed < swing; elapsed = Time.time - swingStart)
             {
-                _drive = transform.forward * (travel / swing * 1.5f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(t)));
-                PhaseProgress = t;
-                while (landed < m.Hits && t >= m.HitAt + landed * 0.28f)
-                {
-                    landed++;
-                    Land(m);
-                    if (serial != _serial) yield break; // parried or interrupted by the exchange
-                }
+                PhaseProgress = Mathf.Clamp01(elapsed / swing);
                 yield return null;
             }
-            _drive = Vector3.zero;
             PhaseProgress = 1f;
-            while (landed < m.Hits)
-            {
-                landed++;
-                Land(m);
-                if (serial != _serial) yield break;
-            }
-
-            if (m.Slam)
-            {
-                AudioSynthManager.Instance?.PlayHeavyGroundImpact();
-                GameLoop.Instance?.NotifyHeavyGroundSlam(transform.position + transform.forward * Mathf.Min(m.Range * 0.85f, 3.1f) + Vector3.up * 0.08f);
-            }
             Phase = StrikePhase.Recover;
-            if (recover > 0f)
-            {
-                Trails(false);
-                yield return new WaitForSeconds(Mathf.Min(0.07f, recover));
-                yield return new WaitForSeconds(Mathf.Max(0f, recover - 0.07f));
-            }
-            EndAction();
+            if (recover > 0f) yield return new WaitForSeconds(recover);
+            if (serial == _serial) EndAction();
         }
 
-        void Land(Move m)
+        // Integrate displacement, so a slow frame or hit-stop can't add or lose a whole frame of travel.
+        Vector3 Lunge()
         {
-            // Copied because a kill or a parry can change the list while it is being walked
-            foreach (var target in Targets.ToArray())
-            {
-                if (ReferenceEquals(target, this) || !target.CanBeStruck || !Opposes(target)) continue;
-                Vector3 to = Vector3.ProjectOnPlane(target.Body.position - transform.position, Vector3.up);
-                if (to.magnitude - BodyRadius > m.Range || Mathf.Abs(target.Body.position.y - transform.position.y) > 2.2f) continue;
-                if (to.magnitude > 0.9f && Vector3.Angle(transform.forward, to) > m.Arc) continue;
-                var strike = MakeStrike(m);
-                strike.By = this;
-                strike.Direction = to.sqrMagnitude > 0.01f ? to.normalized : transform.forward;
-                int serial = _serial;
-                OnStrikeResolved(m, target, target.ReceiveStrike(strike));
-                if (serial != _serial) return;
-            }
+            if (!Attacking || _covered >= _travel || Time.time < _lungeStart) return Vector3.zero;
+            float distance = Mathf.SmoothStep(0f, _travel, (Time.time - _lungeStart) / _lungeTime);
+            float step = distance - _covered;
+            _covered = distance;
+            // Backpedalling gives up the automatic step in, so a retreat never fights the lunge.
+            float advance = this is PlayerController3D && !CurrentMove.Armored ? Mathf.Clamp01(1f + LocalStride.z / 1.4f) : 1f;
+            return transform.forward * (step * advance);
+        }
+
+        internal bool CanHit(IStrikeTarget target) => !ReferenceEquals(target, this) && target.CanBeStruck && Opposes(target);
+
+        internal StrikeResult Land(Move move, IStrikeTarget target, Vector3 point, Vector3 cut, bool intercepted = false)
+        {
+            var strike = MakeStrike(move);
+            strike.By = this;
+            strike.Intercepted = intercepted;
+            strike.Sunfall = move.Sunfall;
+            strike.SilentImpact = move.SilentImpact;
+            strike.Point = point;
+            strike.Cut = cut;
+            Vector3 to = Vector3.ProjectOnPlane(target.Body.position - transform.position, Vector3.up);
+            strike.Direction = to.sqrMagnitude > 0.01f ? to.normalized : transform.forward;
+            var result = target.ReceiveStrike(strike);
+            OnStrikeResolved(move, target, result);
+            return result;
         }
 
         protected virtual bool Opposes(IStrikeTarget target) => true;
@@ -224,28 +224,35 @@ namespace Emberstep
 
             bool facing = Vector3.Dot(transform.forward, -s.Direction) > 0.15f;
             var how = s.Unblockable || GuardBroken ? Defence.None : Defend(s, facing);
-            Vector3 clash = transform.position + Vector3.up * 1.3f - s.Direction * 0.6f;
+            Vector3 clash = s.Point;
+            Vector3 impulse = (s.Direction + Vector3.ProjectOnPlane(s.Cut, Vector3.up) * 0.42f).normalized;
+            Pose?.Recoil(impulse, s.Point, (s.Heavy ? 1f : 0.64f) * (how == Defence.None ? 1f : 0.45f));
             if (how == Defence.Parry)
             {
                 Guard = Mathf.Min(maxGuard, Guard + 14f);
                 GameLoop.Instance?.Notify(CombatMoment.Parry, clash);
                 OnDefended(how, s);
+                s.By.Pose?.Recoil(-impulse, clash, 0.85f);
                 s.By.OnParried(s);
                 return StrikeResult.Parried;
             }
             if (how == Defence.Block)
             {
-                _push = s.Direction * (s.Heavy ? 6f : 3f);
+                _push = impulse * (s.Heavy ? 5f : 2.6f);
+                s.By.Pose?.Recoil(-impulse, clash, 0.28f);
                 OnDefended(how, s);
-                if (DrainGuard(s.GuardDamage)) return StrikeResult.GuardBroken;
+                if (DrainGuard(s.GuardDamage, clash)) return StrikeResult.GuardBroken;
                 GameLoop.Instance?.Notify(CombatMoment.Block, clash);
                 return StrikeResult.Blocked;
             }
 
             bool broken = GuardBroken;
-            Health = Mathf.Max(0f, Health - s.Damage * (broken ? 1.25f : 1f));
+            // The last slam resolves a lethal Sunfall. Keep its launch and air cuts nonlethal.
+            Health = Mathf.Max(s.Sunfall ? Mathf.Min(Health, 1f) : 0f, Health - s.Damage * (broken ? 1.25f : 1f));
             _guardWait = guardRegenDelay;
-            _push = s.Direction * (s.Heavy ? 7f : 2.5f);
+            _push = impulse * (s.Heavy ? 8.6f : 3.5f);
+            if (s.Heavy && !s.Sunfall && !Attacking && IsGrounded && !broken)
+                _velocity.y = s.Cut.y > 0.28f ? 3.2f : 1.6f;
             _flash = 0.06f;
             Paint(Palette.SlashHeavyEdge * 0.35f);
             OnHurt(s);
@@ -267,12 +274,12 @@ namespace Emberstep
             _guardWait = guardRegenDelay;
         }
 
-        protected bool DrainGuard(float amount)
+        protected bool DrainGuard(float amount, Vector3? contact = null)
         {
             Guard = Mathf.Max(0f, Guard - amount);
             _guardWait = guardRegenDelay;
             if (Guard > 0f) return false;
-            GameLoop.Instance?.Notify(CombatMoment.GuardBreak, Chest);
+            GameLoop.Instance?.Notify(CombatMoment.GuardBreak, contact ?? Chest);
             React(HeroActionState.Stagger, StaggerSeconds);
             GuardBroken = true;
             return true;
@@ -284,11 +291,11 @@ namespace Emberstep
         {
             StopAllCoroutines();
             _serial++;
+            _travel = 0f;
             _drive = Vector3.zero;
             Invulnerable = false;
             Phase = StrikePhase.None;
             CurrentMove = null;
-            Trails(false);
         }
 
         protected virtual void EndAction()
@@ -297,7 +304,6 @@ namespace Emberstep
             CurrentMove = null;
             Invulnerable = false;
             _drive = Vector3.zero;
-            Trails(false);
             CurrentAction = HeroActionState.Idle;
         }
 
@@ -340,16 +346,34 @@ namespace Emberstep
 
         // ---- Movement ----------------------------------------------------------------
 
-        protected void Motor(Vector3 wish)
+        // Water slows self-propelled steps and lunges. Knockback and cinematic carries keep their timing.
+        protected virtual float MovementScale => 1f;
+
+        protected void Motor(Vector3 wish, Vector3? leap = null, Vector3 step = default)
         {
             if (_guardWait > 0f) _guardWait -= Time.deltaTime;
             else if (!GuardBroken) Guard = Mathf.Min(maxGuard, Guard + guardRegen * (CurrentAction == HeroActionState.Block ? 0.35f : 1f) * Time.deltaTime);
 
             if (_cc.isGrounded && _velocity.y < 0f) _velocity.y = -2f;
             _velocity.y += gravity * Time.deltaTime;
-            _stride = Vector3.MoveTowards(_stride, wish, acceleration * (_cc.isGrounded ? 1f : 0.25f) * Time.deltaTime); // momentum: no instant starts, stops or air turns
+            float traction = _cc.isGrounded ? 1f : .25f;
+            if (_cc.isGrounded && WeaponDrawn)
+            {
+                // Push off the planted foot to change direction. Retain some glide on release.
+                float turn = Mathf.Clamp01(-Vector3.Dot(_stride.normalized, wish.normalized));
+                traction = 1.32f + turn * .86f;
+            }
+            _stride = Vector3.MoveTowards(_stride, wish * MovementScale, acceleration * traction * Time.deltaTime);
             _push = Vector3.MoveTowards(_push, Vector3.zero, 26f * Time.deltaTime);
-            _cc.Move((_stride + _drive + _push + Vector3.up * _velocity.y) * Time.deltaTime);
+            if (leap.HasValue) _velocity.y = 0f;
+            var flags = _cc.Move(leap ?? ((step + Lunge()) * MovementScale + (_stride + _drive * MovementScale + _push + Vector3.up * _velocity.y) * Time.deltaTime));
+            if ((flags & CollisionFlags.Sides) != 0 && _push.sqrMagnitude > 30f)
+            {
+                Vector3 impact = Chest + _push.normalized * _cc.radius;
+                Pose?.Recoil(-_push.normalized, impact, 0.75f);
+                FeelAndVfxManager.Instance?.SurfaceImpact(impact, -_push.normalized, true, false);
+                _push *= -0.28f;
+            }
 
             // Soft circular arena clamp inside the courtyard walls
             Vector2 flat = new Vector2(transform.position.x, transform.position.z);
@@ -401,26 +425,5 @@ namespace Emberstep
                 r.SetPropertyBlock(_block);
             }
         }
-
-        void Trails(bool on, Color color = default)
-        {
-            Trail(swordTrail, on, color);
-            Trail(offhandTrail, on && Weapon.Dual, color);
-        }
-
-        static void Trail(TrailRenderer trail, bool on, Color color)
-        {
-            if (trail == null) return;
-            if (on)
-            {
-                trail.startColor = Palette.WithAlpha(color, 0.30f);
-                trail.endColor = Palette.WithAlpha(color, 0f);
-                trail.widthMultiplier = 0.16f;
-                trail.time = 0.12f;
-                if (!trail.emitting) trail.Clear();
-            }
-            trail.emitting = on;
-        }
-
     }
 }
