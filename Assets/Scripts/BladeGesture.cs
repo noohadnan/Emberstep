@@ -19,7 +19,11 @@ namespace Emberstep
         public float Progress { get; private set; }
         public Vector2 Aim { get; private set; }
         public float Mirror { get; private set; }
+        public Vector2 Direction => _axis;
         public float Lead => _axis.x * (1f - Progress * Progress) * 0.23f;
+        public bool Linked { get; private set; }
+        public float Step { get; private set; }
+        public bool Released => _released;
 
         Vector2 _input, _axis, _bend, _pending;
         float _pressed, _start, _lastInput, _windup, _swing, _recovery;
@@ -36,7 +40,8 @@ namespace Emberstep
         public void Cancel()
         {
             Held = Steering = Cutting = Crossed = _active = _released = false;
-            Weight = 0f;
+            Weight = Step = 0f;
+            Linked = false;
             _input = _pending = Vector2.zero;
         }
 
@@ -57,7 +62,7 @@ namespace Emberstep
             if (_input.sqrMagnitude > 0f)
             {
                 _lastInput = Time.unscaledTime;
-                if (!_active || (Progress > 0.48f && Vector2.Dot(_axis, _input.normalized) < -0.35f))
+                if (!_active || (Progress > 0.40f && Vector2.Dot(_axis, _input.normalized) < -0.35f))
                     _pending += _input;
             }
             if (!Steering && ready && (_pending.magnitude >= _threshold || Crossed || Time.unscaledTime - _pressed > 0.16f))
@@ -73,17 +78,23 @@ namespace Emberstep
             Cutting = false;
             float dt = Time.deltaTime;
             if (dt <= 0f) return false;
-            bool start = !_active && rested && _pending.magnitude >= _threshold;
+            // Let a deliberate reversal use the end of this cut as its windup.
+            // The previous edge still finishes tracing before the serial changes.
+            bool reverse = _active && !_counter && !_spent && Progress >= .93f
+                && Vector2.Dot(_axis, _pending.normalized) < -.35f;
+            bool start = (!_active || reverse) && rested && _pending.magnitude >= _threshold;
             if (start)
             {
+                Linked = reverse;
                 _counter = danger;
+                Step = 0f;
                 _axis = _pending.normalized;
                 _pending = _bend = Vector2.zero;
                 _active = true;
                 _spent = false;
                 _start = Time.time;
                 float swing = weapon.Lights[0].Swing * weapon.Heft;
-                _windup = 0.045f + swing * 0.17f;
+                _windup = (Linked ? .025f : .052f) + swing * .16f;
                 _swing = 0.085f + swing * 0.55f;
                 _recovery = 0.065f + swing * 0.27f;
                 // A glint gives a quick, compact counter that stays out through the incoming swing.
@@ -94,6 +105,7 @@ namespace Emberstep
             {
                 // Do not swing automatically when guard recharges.
                 if (!rested) _pending = Vector2.zero;
+                Step = 0f;
                 return false;
             }
             float age = Time.time - _start;
@@ -104,11 +116,13 @@ namespace Emberstep
                 _bend = Vector2.ClampMagnitude(_bend + _input - _axis * Vector2.Dot(_axis, _input), 0.48f);
             Mirror = Mathf.MoveTowards(Mirror, Crossed ? -1f : 1f, dt * 17f);
             float arc = Mathf.SmoothStep(-1f, 1f, Progress);
+            Step = _counter || _spent ? Step : Mathf.SmoothStep(0f, 1f, (age - _windup * .36f) / (_windup * .64f + _swing * .56f));
             Aim = _axis * arc + _bend * (1f - arc * arc);
             if (_counter) Aim = Aim * 0.45f + Vector2.up * 0.32f;
             Cutting = !_spent && Progress > 0.03f && previous < 0.97f;
             float recover = (age - _windup - _swing) / _recovery;
-            Weight = Mathf.SmoothStep(0f, 1f, age / _windup) * (1f - Mathf.SmoothStep(0f, 1f, recover));
+            float raised = Linked ? 1f : Mathf.SmoothStep(0f, 1f, age / _windup);
+            Weight = raised * (1f - Mathf.SmoothStep(0f, 1f, recover));
             if (recover >= 1f)
             {
                 _active = false;

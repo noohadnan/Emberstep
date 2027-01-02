@@ -345,17 +345,24 @@ namespace Emberstep
 
         // ---- Movement ----------------------------------------------------------------
 
-        protected void Motor(Vector3 wish, Vector3? leap = null)
+        protected void Motor(Vector3 wish, Vector3? leap = null, Vector3 step = default)
         {
             if (_guardWait > 0f) _guardWait -= Time.deltaTime;
             else if (!GuardBroken) Guard = Mathf.Min(maxGuard, Guard + guardRegen * (CurrentAction == HeroActionState.Block ? 0.35f : 1f) * Time.deltaTime);
 
             if (_cc.isGrounded && _velocity.y < 0f) _velocity.y = -2f;
             _velocity.y += gravity * Time.deltaTime;
-            _stride = Vector3.MoveTowards(_stride, wish, acceleration * (_cc.isGrounded ? 1f : 0.25f) * Time.deltaTime); // momentum: no instant starts, stops or air turns
+            float traction = _cc.isGrounded ? 1f : .25f;
+            if (_cc.isGrounded && WeaponDrawn)
+            {
+                // Push off the planted foot to change direction. Retain some glide on release.
+                float turn = Mathf.Clamp01(-Vector3.Dot(_stride.normalized, wish.normalized));
+                traction = 1.32f + turn * .86f;
+            }
+            _stride = Vector3.MoveTowards(_stride, wish, acceleration * traction * Time.deltaTime);
             _push = Vector3.MoveTowards(_push, Vector3.zero, 26f * Time.deltaTime);
             if (leap.HasValue) _velocity.y = 0f;
-            var flags = _cc.Move(leap ?? (Lunge() + (_stride + _drive + _push + Vector3.up * _velocity.y) * Time.deltaTime));
+            var flags = _cc.Move(leap ?? (step + Lunge() + (_stride + _drive + _push + Vector3.up * _velocity.y) * Time.deltaTime));
             if ((flags & CollisionFlags.Sides) != 0 && _push.sqrMagnitude > 30f)
             {
                 Vector3 impact = Chest + _push.normalized * _cc.radius;
