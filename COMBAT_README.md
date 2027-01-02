@@ -31,6 +31,25 @@ git diff --check b014a2c..HEAD
 
 The local TMP font and Project Auditor settings changes were outside this work. Keep them out of combat commits. When ready, check that origin points to your intended fork with `git remote -v`. Publish the branch with `git push -u origin combat-flow` if that is the correct destination.
 
+## Elemental extension
+
+The elemental work starts after `1eeb656`. Inspect just this extension with `git diff --stat 1eeb656..HEAD`.
+
+| Commit | Review |
+|---|---|
+| 4e3b8ff | V and E bindings, combat events, registry and telemetry subscriber |
+| 9d66811 | ElementVeil and Sunfall shader changes |
+| 18738ad | Cast and collision logic, effects, audio, Stormstep chain and interactive air cuts |
+| fa859a4 | HUD prompts, cooldowns and dash camera |
+
+The [controls guide](README.md#elemental-combat) lists the moves. The input action named Sunfall is still the shared R binding. `ElementCombat.cs` is the elemental part of PlayerController3D. `TickSupport` advances a wave independently of the player's next action. `Rush` sweeps the distance that the CharacterController actually moved. Keep the matching Flash exclusion in BladeSweep to avoid double damage. `SunfallCombo.QueueStrike` reserves one return cut. The pose and contact checks use the same clock while the original choreography waits at contact.
+
+`ElementEffects.cs` renders the support fronts, lightning, stone and water landings. The stone pass writes depth. The arcs use a bright core and translucent halo. Keep both shader assets in Resources. Damage should continue to work with rendering disabled.
+
+**Play Mode results.** Temporary keyboard tests on the greatsword registered 43 damage from Firefront, 26 from Breaker and 36 from a pushed Rampart. The standing wall blocked the test line. All three aerial ults registered two additional hits of 12 each. The lightning run reached eight passes, landed a manual sword follow-up and showed charged and uncharged hits. The probe was removed. A Unity Live Content service error was also present before these tests. Unity CLI was inaccessible for telemetry checks.
+
+**Remaining checks.** Review the later rock shader, closer wall placement, water curvature, dash camera and input buffering on the next Play Mode restart. Repeat with the other weapons. Test moving behind cover, letting the chain expire, resetting while the wall is raised and changing elements during cooldown. Check that a ninth R cannot fire until cooldown ends.
+
 ## Where to tune
 
 All scripts below live in Assets/Scripts. Preserve the order of input, motor, pose, then contact. BladeSweep uses both fighters' final hand positions. Moving hit detection into Update can put the sword a frame behind the rendered pose.

@@ -46,7 +46,10 @@ You don't need Blender, Python or any AI model to play or to change the game's c
 | Dodge (press again to roll) | Left Shift or C | B or left stick press |
 | Lock on | Tab or middle click | Right stick press |
 | Weapon art | F | RB |
-| Sunfall | R | |
+| Cycle fire, water, earth and lightning | V | |
+| Elemental support | E | |
+| Elemental ultimate | R | |
+| Follow-up during an ultimate | Left click or J | X |
 | Heal | H | D-pad up |
 | Next weapon | Q | D-pad right |
 | Pick a weapon | 1–4 | |
@@ -64,9 +67,22 @@ Twin blades start parallel on each new hold. Click right while holding left to m
 
 Swipe toward a pale glint to counter. The weapon moves into the path of the incoming blade for a brief catch. Holding still gives no protection. Dodge red attacks with Shift. You can strafe, back away or dodge during normal swings. Armored moves and plunges still commit you to the attack.
 
-Press **R** on the ground to use Sunfall with any weapon. The hero crouches, jumps and rushes up to eight metres toward a locked target or an enemy ahead. Flames wrap around the blade during the charge. A clean opening hit launches the opponent. The hero jumps after them, follows up with a weapon-specific combo and drives them into the ground. The slam leaves a shrinking patch of fire for 3.2 seconds. Staying inside for all five pulses adds 19 damage to the 85 from the combo. Moving out stops the damage. A raised guard stops the sequence and a miss leaves a fading wake. The dummy also supports the full combo. Sunfall recharges in six seconds and leaves Ember available for your weapon art.
+### Elemental combat
 
-| Weapon | Sunfall follow-up |
+Press **V** to cycle elements independently of your weapon. The top-left HUD shows your element and the moves bound to **E** and **R**. Switching elements keeps the remaining cooldowns. **F** still spends Ember on your weapon art.
+
+| Element | E support | R ultimate |
+|---|---|---|
+| Fire | **Firefront** sends a widening flame wave up to 11 m. | **Sunfall** leaves a shrinking fire zone for 3.2 seconds. Staying inside for all five pulses adds 19 damage. |
+| Water | **Breaker** pushes opponents away and restores 16 guard on a clean hit. | **Tidefall** finishes in a fountain and restores up to 22 health on landing. |
+| Earth | **Rampart** raises a solid wall for 4.5 seconds. Press **E** again to drive it forward. Leave room between you and the opponent for it to rise. | **Faultline** raises stone pillars on impact and refills guard. |
+| Lightning | **Discharge** surrounds you with five pulses over 2.1 seconds. Stay within 3.65 m to hit. | **Stormstep** dashes past a target. Press **R** again for up to eight passes. The eighth strike hits harder. |
+
+**Fire, water and earth.** Use R on the ground to rush up to eight metres toward a locked target or an enemy ahead. A clean opening hit launches them into the weapon combo below. A guard stops the launch. Tap **left mouse or J** to queue a return cut at the next airborne hit. Each connected return adds 12 damage to the base 85. The greatsword has two opportunities, the other weapons allow up to three. A single tap queues one cut. The original combo still plays if you leave the mouse alone.
+
+**Lightning.** Lock on, use **E**, then tap **R**. Each dash started during Discharge gains 5 damage. Press R during a dash to queue the next, or within 0.92 seconds of the pass ending. Hold A or D to pick a side. Click during a dash to follow with your weapon's light attack. The ultimate cooldown runs for six seconds from the most recent cast. Switching elements ends the lightning chain.
+
+| Weapon | Aerial follow-up |
 |---|---|
 | Greatsword | Rising cleave, forward flip and overhead strike |
 | Katana | Draw cut past the shoulder, reverse cut and diagonal dive |
