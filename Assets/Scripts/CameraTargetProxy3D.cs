@@ -238,6 +238,14 @@ namespace Emberstep
                     targetRadius = Mathf.Lerp(targetRadius, 6.1f+rise*5.15f, w);
                 else
                     targetRadius += w * (.72f*rise - 1.25f*fall + 1.75f*Mathf.SmoothStep(0,1,hero.ImpactAge/.26f));
+                if (hero.Quake)
+                {
+                    // Show the jaws edge-on with the captive in the opening.
+                    float grip = w * rise * (1f - fall);
+                    focus = Vector3.Lerp(focus, hero.Epicenter + Vector3.up * hero.Altitude, .8f * grip);
+                    targetRadius = Mathf.Lerp(targetRadius, 8.7f, grip);
+                    pitch = Mathf.Lerp(pitch, 1f, grip);
+                }
                 targetHeight = Mathf.Lerp(targetHeight, 1.07f + .32f * rise * (1f - fall), w);
                 targetShoulder *= 1f - w;
                 targetFov += w * (5f * fall + 3f * rise);

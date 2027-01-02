@@ -16,7 +16,7 @@ namespace Emberstep
         readonly List<Catch> _caught = new();
         readonly Move _collapse = new Move { Heavy = true, Armored = true, Unblockable = true };
         float _releaseAt;
-        bool _struck, _command, _falling;
+        bool _struck, _command, _falling, _clamped;
         BoxCollider _shelf;
 
         internal bool Channeling { get; private set; }
@@ -26,8 +26,11 @@ namespace Emberstep
         internal float RitualAge { get; private set; } = 99f;
         internal float Lift => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.23f, Quake ? 1.28f : 1.05f, RitualAge));
         internal float Crown => Mathf.SmoothStep(0f, 1f, (RitualAge - .81f) / .49f);
-        internal float Drop => Mathf.Pow(Mathf.Clamp01((RitualAge - _releaseAt) / FallTime), 2f);
-        internal float ImpactAge => RitualAge - _releaseAt - FallTime;
+        // Close the jaws and hold the compressed mass in view before accelerating it down.
+        internal float Crush => Quake ? Mathf.SmoothStep(0f, 1f, (RitualAge - _releaseAt) / .22f) : 0f;
+        float PlungeStart => _releaseAt + (Quake ? .39f : 0f);
+        internal float Drop => Mathf.Pow(Mathf.Clamp01((RitualAge - PlungeStart) / FallTime), 2f);
+        internal float ImpactAge => RitualAge - PlungeStart - FallTime;
         internal float Altitude => (Quake ? 5.45f : 1.92f) * Lift * (1f - Drop);
         internal float WaveSpan => 1.4f + 4.86f * Lift;
         internal Vector3 WaveFront => Vector3.Lerp(Anchor, Epicenter, Mathf.SmoothStep(0, 1, (RitualAge-.11f)/1.21f))
@@ -120,7 +123,7 @@ namespace Emberstep
             Invulnerable = Channeling = true;
             RitualAge = 0f;
             _releaseAt = Quake ? 2.09f : 1.72f;
-            _struck = _command = _falling = false;
+            _struck = _command = _falling = _clamped = false;
             if (Quake && _shelf == null)
             {
                 _shelf = new GameObject("Fault shelf").AddComponent<BoxCollider>();
@@ -177,6 +180,12 @@ namespace Emberstep
                 _shelf.transform.position = Anchor + Vector3.up * (height - .66f);
                 _shelf.enabled = true;
             }
+            if (!_clamped && Crush >= .92f)
+            {
+                _clamped = true;
+                AudioSynthManager.Instance?.PlayTerrain(ElementAudio.Cue.Split,.84f);
+                FeelAndVfxManager.Instance?.StoneClamp(Epicenter + Vector3.up * (Altitude + 1f));
+            }
             if (!_falling && Drop > 0f)
             {
                 _falling = true;
@@ -198,7 +207,7 @@ namespace Emberstep
                     Vector3 offset = c.Start - Epicenter;
                     offset.y = 0f;
                     Vector3 spin = Quaternion.AngleAxis(78f * Lift, Vector3.up) * offset;
-                    Vector3 goal = Epicenter + Vector3.Lerp(offset, spin * .28f, Lift) + Vector3.up * Altitude;
+                    Vector3 goal = Epicenter + Vector3.Lerp(offset, spin * Mathf.Lerp(.28f,.08f,Crush), Lift) + Vector3.up * Altitude;
                     if (c.Target is Duelist3D foe) foe.Carry(goal);
                     else
                     {
@@ -212,10 +221,19 @@ namespace Emberstep
                     _struck = true;
                     bool connected = _caught.Exists(c => c.Target is not TownImpact);
                     ReleaseCaught(true);
-                    if (Quake) Guard = maxGuard;
+                    if (Quake)
+                    {
+                        Guard = maxGuard;
+                        DamageScenery(Epicenter + Vector3.up,4.65f,AbsorbedWall ? 100 : 82,false);
+                    }
                     else if (connected) Health = Mathf.Min(maxHealth, Health + 22f);
                     FeelAndVfxManager.Instance?.RitualImpact(Quake);
-                    AudioSynthManager.Instance?.PlayTerrain(Quake ? ElementAudio.Cue.Collision : ElementAudio.Cue.Break);
+                    if (Quake) AudioSynthManager.Instance?.PlayTerrain(ElementAudio.Cue.Collision);
+                    else
+                    {
+                        AudioSynthManager.Instance?.PlayTerrain(ElementAudio.Cue.Break,.48f);
+                        AudioSynthManager.Instance?.PlayIce();
+                    }
                 }
             }
             if (ImpactAge < (Quake ? 1.28f : .81f)) return;

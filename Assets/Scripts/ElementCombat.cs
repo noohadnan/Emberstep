@@ -156,6 +156,66 @@ namespace Emberstep
             return OpenDistance(from, path.normalized, path.magnitude) + .08f >= path.magnitude;
         }
 
+        // Sweep the full face. Loose objects shatter in its path, masonry stops it.
+        readonly RaycastHit[] _wallHits = new RaycastHit[64];
+        readonly HashSet<TownStructure> _damaged = new();
+        readonly Collider[] _blast = new Collider[48];
+        readonly Vector3 _halfWall = new(1.92f,1.08f,.33f);
+        float _wallHitTime;
+
+        float WallReach()
+        {
+            Vector3 origin = CastOrigin + Vector3.up*1.15f + CastForward*_wallDistance;
+            int count = Physics.BoxCastNonAlloc(origin,_halfWall,CastForward,_wallHits,
+                Quaternion.LookRotation(CastForward),9f-_wallDistance,~0,QueryTriggerInteraction.Ignore);
+            float limit = 9f;
+            for (int i=0;i<count;i++)
+            {
+                var col = _wallHits[i].collider;
+                if (col is not BoxCollider && col is not MeshCollider) continue;
+                if (col.GetComponentInParent<TrainingDummy3D>() != null ||
+                    (col.TryGetComponent<TownStructure>(out var link) && link.Loose != null)) continue;
+                limit = Mathf.Min(limit,_wallDistance+_wallHits[i].distance);
+            }
+            return limit;
+        }
+
+        void DamageScenery(Vector3 center, float radius, int force, bool wall)
+        {
+            int count = wall ? Physics.OverlapBoxNonAlloc(center, _halfWall + Vector3.one*.14f,_blast,
+                Quaternion.LookRotation(CastForward),~0,QueryTriggerInteraction.Collide) :
+                Physics.OverlapSphereNonAlloc(center,radius,_blast,~0,QueryTriggerInteraction.Collide);
+            bool collision = false;
+            for (int i=0;i<count;i++)
+            {
+                var col = _blast[i];
+                if (col == null || !col.enabled) continue;
+                var link = col.GetComponent<TownStructure>();
+                var item = link != null ? link.Loose : col.GetComponent<TownImpact>();
+                if (item != null && (item.Person != null || item.Down)) continue;
+                if (link == null && item == null) continue;
+                Vector3 point = col.ClosestPoint(center);
+                if (!wall && !HasPath(center,point)) continue;
+                Vector3 dir = wall ? CastForward : (point-center).normalized;
+                if (item != null)
+                {
+                    item.ReceiveStrike(new Strike { By=this, Heavy=true, Damage=force, Point=point, Direction=dir });
+                }
+                else
+                {
+                    link.Strike(point,dir,force);
+                    _damaged.Add(link);
+                }
+                collision = true;
+                GetComponent<ElementEffects>().BreakSurface(point,dir);
+            }
+            if (collision && wall)
+            {
+                FeelAndVfxManager.Instance?.StoneClamp(center);
+                AudioSynthManager.Instance?.PlayTerrain(ElementAudio.Cue.Collision,.71f);
+            }
+        }
+
         void ReleaseBinding()
         {
             if (_snare is Duelist3D foe && foe != null) foe.UnbindElement();
@@ -196,7 +256,9 @@ namespace Emberstep
                 Pushing = true;
                 CastAge = 0f;
                 CastTravel = _wallDistance;
-                _castLimit = OpenDistance(CastOrigin + Vector3.up, CastForward, 9f, .33f);
+                _castLimit = WallReach();
+                _wallHitTime = .10f + (_castLimit-_wallDistance)/15f;
+                _pulse = 0;
                 GameLoop.Instance.Notify(CombatMoment.RampartPush, CastOrigin);
                 AudioSynthManager.Instance?.PlayTerrain(ElementAudio.Cue.Split, .68f);
                 return true;
@@ -268,7 +330,7 @@ namespace Emberstep
         internal float CastLife => CastElement switch
         {
             Element.Lightning => 2.1f,
-            Element.Earth => Pushing ? .82f : 4.5f,
+            Element.Earth => Pushing ? _wallHitTime + .21f : 4.5f,
             Element.Fire => ConvergeTime + .85f,
             _ => .97f
         };
@@ -309,6 +371,11 @@ namespace Emberstep
                 if (CastAge < .10f) return;
                 CastTravel = Mathf.Lerp(start, _castLimit, Mathf.InverseLerp(.10f, CastLife - .21f, CastAge));
             }
+            if (Pushing && CastAge >= _wallHitTime && _pulse == 0)
+            {
+                _pulse++;
+                DamageScenery(CastOrigin + Vector3.up*1.15f + CastForward*CastTravel,0f,56,true);
+            }
             float width = FrontWidth(CastTravel);
             IStrikeTarget first = null;
             float nearest = float.PositiveInfinity;
@@ -334,7 +401,13 @@ namespace Emberstep
                 }
                 else if (along < previous - .75f || along > CastTravel + .55f ||
                     Mathf.Abs(Vector3.Dot(gap, Vector3.Cross(Vector3.up, CastForward))) > width + .26f) continue;
-                if (!HasPath(source,point)) continue;
+                if (Pushing && target is TownImpact { Person: null } loose)
+                {
+                    // The broad face already stopped at the first structural obstruction.
+                    if (along > _castLimit+.48f) continue;
+                    GetComponent<ElementEffects>().BreakSurface(point,CastForward);
+                }
+                else if (!HasPath(source,point)) continue;
                 // A single water lash can graze props but only catches the first body it reaches.
                 if (CastElement == Element.Water && target is not TownImpact { Person: null })
                 {
@@ -363,7 +436,7 @@ namespace Emberstep
             _supportHit.Heavy = CastElement == Element.Earth || (CastElement == Element.Fire && _pulse > 0);
             _supportHit.Damage = CastElement switch
             {
-                Element.Fire => _pulse == 0 ? 10 : 36, Element.Earth => 36, Element.Water => 18, _ => 7
+                Element.Fire => _pulse == 0 ? 10 : 36, Element.Earth => target is TownImpact { Person: null } ? 56 : 36, Element.Water => 18, _ => 7
             };
             _supportHit.GuardDamage = CastElement == Element.Earth ? 70f : _supportHit.Heavy ? 26f : 6f;
             var result = Land(_supportHit, target, point, gap.normalized + Vector3.up * .34f);

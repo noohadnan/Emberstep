@@ -10,6 +10,46 @@ namespace Emberstep
         static readonly Color Shale = new Color(.25f, .21f, .17f);
         static readonly Color Basalt = new Color(.105f, .105f, .124f);
 
+        readonly System.Collections.Generic.List<(Vector3 at, Vector3 normal, float time)> _breaks = new();
+        internal void ClearDebris() => _breaks.Clear();
+        internal void BreakSurface(Vector3 at, Vector3 direction)
+        {
+            if (_breaks.Count >= 12) _breaks.RemoveAt(0);
+            _breaks.Add((at, -direction, Time.time));
+            FeelAndVfxManager.Instance?.PlayLandPuff(at);
+        }
+
+        void ScatterDebris()
+        {
+            for (int k=_breaks.Count-1;k>=0;k--)
+            {
+                var hit = _breaks[k];
+                float t = Time.time-hit.time;
+                if (t>1.28f) { _breaks.RemoveAt(k); continue; }
+                float fade = 1f-Ease((t-.76f)/.52f);
+                for(int j=0;j<20;j++)
+                {
+                    int seed=j+31*k;
+                    Vector3 toss = hit.normal*(1.2f+Hash(seed)*2.35f) + Radial(seed*2.4f)*1.45f;
+                    Vector3 p=hit.at+toss*Mathf.Min(t,.61f);
+                    p.y=Mathf.Max(.074f, p.y+t*(1.6f+Hash(seed+12)*4.55f-11f*t));
+                    float size=(.07f+Hash(seed+40)*.14f)*fade;
+                    Slab(p,new Vector3(size*1.65f,size*.53f,size),
+                        Quaternion.Euler(seed*63f,t*270f,seed*17f+t*333f),seed,j%3==0?Basalt:Shale);
+                }
+                for(int j=0;j<6;j++)
+                {
+                    Vector3 at=hit.at+hit.normal*.34f+Radial(j*2.4f)*(.15f+t);
+                    for(int n=0;n<=7;n++)
+                    {
+                        float u=n/7f;
+                        Pair(n==0,at+Up*(u*1.6f+t-.83f),Vector3.Cross(Up,_view)*(.42f+.64f*t),
+                            u,6,j,Shale,fade*(1-u)*.85f);
+                    }
+                }
+            }
+        }
+
         void Pyre(float age, float fade)
         {
             Vector3 f = _hero.CastForward, right = Vector3.Cross(Up, f);
@@ -108,15 +148,27 @@ namespace Emberstep
         void Geode(Vector3 core, float age, float t, float fall)
         {
             float gather=Ease((age-.54f)/.83f);
-            float radius=2.04f*gather*(1-Ease(t/.105f));
+            float crush=_hero.Crush;
+            float radius=2.04f*gather*(1-Ease(t/.16f))*(1f-.22f*crush);
             if(radius<.02f) return;
-            float split=(.49f+.56f*Ease((age-1.2f)/.56f))*(1-Ease(fall*2.7f));
-            Quaternion tilt=Quaternion.AngleAxis(-17f,transform.forward);
+            float split=(1.29f+.39f*Ease((age-.9f)/.44f))*(1f-crush);
+            float depth=1f-.41f*crush+.13f*fall;
+            Quaternion tilt=Quaternion.AngleAxis(-12f,transform.forward);
             for(int side=-1;side<=1;side+=2)
             {
                 Vector3 pole=tilt*Up*side;
                 Vector3 half=core+pole*split;
-                float azimuth=age*side*.57f;
+                float azimuth=(age*.57f+.47f*crush)*side;
+                // The rims meet first. Broken stone teeth interlock along the seam.
+                for(int i=0;i<14;i++)
+                {
+                    float a=(i+(side>0?.5f:0f))*Mathf.PI/7f+azimuth;
+                    Vector3 d=tilt*Radial(a);
+                    float h=radius*(.12f+.096f*Hash(i+31*side));
+                    Vector3 at=half+d*(radius*.85f)+pole*h*(.1f+.45f*crush);
+                    Slab(at,new Vector3(.24f*radius,h,.28f*radius),tilt*Quaternion.LookRotation(Radial(a)),i,Shale);
+                }
+                pole*=depth;
                 for(int row=0;row<5;row++)
                 {
                     int columns=17-row*3;
@@ -157,7 +209,19 @@ namespace Emberstep
                     Pair(i==0,p,pole*(.068f*radius*(1-u)),u,0,0,Gold,gather*(1-u)*.74f);
                 }
             }
-            Illuminate(core,Gold,6f*gather,6f);
+            float shock=Ease((crush-.57f)/.43f)*(1-Ease(fall*3f));
+            if (shock>0f)
+            {
+                for (int j=0;j<40;j++)
+                {
+                    Vector3 d=tilt*Radial(j*2.4f);
+                    float r=radius*(1.08f+(.4f+Hash(j))*shock);
+                    Vector3 at=core+d*r+Up*(Hash(j+18)-.5f)*shock;
+                    Streak(at-d*.66f,at,.09f,Gold,shock);
+                    Slab(at,Vector3.one*(.114f*shock),Quaternion.Euler(j,age*300f,j*80),j,Basalt);
+                }
+            }
+            Illuminate(core,Gold,6f*gather+6f*shock,6f);
         }
 
         void Rift()
@@ -202,7 +266,7 @@ namespace Emberstep
                 {
                     float angle = i*2.4f + age*(i%2==0 ? 2.81f : -2.16f);
                     float radius = 2.24f + Hash(i)*1.49f;
-                    float pull = Ease((age-.25f)/.86f)*(1f-fall);
+                    float pull = Ease((age-.25f)/.86f)*(1f-fall)*(1f-.95f*_hero.Crush);
                     Vector3 d = tilt * Radial(angle);
                     Vector3 p = core + d*radius + Up*(Hash(i+38)-.5f)*.43f;
                     float size = (.04f+.14f*Hash(i+74))*pull;
@@ -237,7 +301,8 @@ namespace Emberstep
                 float orbit=age*1.54f+arc*2.1f;
                 p+=Quaternion.AngleAxis(orbit*57.296f,Up)*shell*(arc*(1.49f+.48f*Hash(i)));
                 p+=Vector3.Cross(dir,Up)*(Mathf.Sin(arc*Mathf.PI)*1.65f);
-                p+=Up*(Mathf.Sign(y)*arc*(.38f+.52f*fall));
+                p+=Up*(Mathf.Sign(y)*arc*1.45f*(1f-_hero.Crush));
+                p=Vector3.Lerp(p,core+Vector3.Scale(p-core,new Vector3(.78f,.61f,.78f)),_hero.Crush);
                 if (t<0f) r*=1f-.48f*Ease((age-.68f)/.63f);
                 if (t>=0f)
                 {

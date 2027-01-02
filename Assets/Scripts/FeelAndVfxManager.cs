@@ -102,6 +102,13 @@ namespace Emberstep
             SlowMotion(heavy ? 0.16f : 0.46f, heavy ? heavyHitStopSeconds : 0.026f);
         }
 
+        internal void StoneClamp(Vector3 at)
+        {
+            Scatter(at, Vector3.up, Palette.SwordPommel, 17, 6f);
+            _impulseSource?.GenerateImpulseWithForce(.16f);
+            SlowMotion(.19f, .095f);
+        }
+
         internal void RitualImpact(bool earth)
         {
             CameraPunch = earth ? 1f : .68f;

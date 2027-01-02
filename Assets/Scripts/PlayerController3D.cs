@@ -664,6 +664,9 @@ namespace Emberstep
             Refresh();
             Teleport(_home, _homeRotation);
             foreach (var item in TownImpact.All) item.Restore();
+            foreach (var wall in _damaged) if (wall != null) wall.Restore();
+            _damaged.Clear();
+            GetComponent<ElementEffects>().ClearDebris();
         }
 
         void OnDuelStarted(Fighter foe) => _lock = foe;

@@ -63,7 +63,7 @@ namespace Emberstep
             bool cast = _hero.CastAge < _hero.CastLife;
             bool rush = _hero.FlashAge < _hero.FlashCharge + .51f;
             bool pyre = _hero.Fire.Burning && _hero.Fire.Empowered;
-            bool impact = _hero.Fire.Burns.Count > 0 || _hero.Channeling || _hero.Snared != null || _hero.Kindled != null || pyre;
+            bool impact = _hero.Fire.Burns.Count > 0 || _breaks.Count > 0 || _hero.Channeling || _hero.Snared != null || _hero.Kindled != null || pyre;
             if ((!cast && !rush && !impact) || !_hero.isActiveAndEnabled || GameLoop.Instance?.State != RunState.Running)
             {
                 _renderer.enabled = false;
@@ -84,6 +84,7 @@ namespace Emberstep
                     case Element.Fire: Pyre(age, fade); break;
                 }
             }
+            if (_breaks.Count > 0) ScatterDebris();
             if (pyre) Furnace(_hero.Fire);
             var burns = _hero.Fire.Burns;
             for (int i=0;i<burns.Count;i++)
