@@ -54,7 +54,11 @@ You don't need Blender, Python or any AI model to play or to change the game's c
 
 ### Fighting with the mouse
 
+With lock-on active, A and D circle your target. W closes the distance and S backs off. Shift sidesteps while locked on. Press it twice to roll. You can start a light, heavy or cursor cut in the last quarter of an evade.
+
 Hold left to take control of the weapon. The camera stays steady while you drag. Tab keeps you facing your opponent. Swipe to start a cut. Curve the mouse path to steer the edge through contact. Reverse during the follow-through to queue another cut, or pause to settle back into stance. Each stroke spends guard. The greatsword takes longer to turn, the katana changes direction quickly, and the naginata pivots around a wider grip.
+
+A short step carries the edge into reach. Back away to give up the step. A raised guard or solid wall knocks a steered cut back. Try drawing out the duelist's guard with one stroke, then changing direction as it drops.
 
 Twin blades start parallel on each new hold. Click right while holding left to mirror the other hand. Drag left to cross the blades, right to spread them, and click right again to return to parallel cuts. Either blade can parry. Right-click alone still guards.
 
@@ -68,6 +72,8 @@ Press **R** on the ground to use Sunfall with any weapon. The hero crouches, jum
 | Katana | Draw cut past the shoulder, reverse cut and diagonal dive |
 | Twin blades | Four alternating cuts around the target and a crossing finish |
 | Naginata | Spinning sweep, straight thrust and downward plunge |
+
+See the [combat handoff](COMBAT_README.md) for the commit map, tuning notes and playtest checklist.
 
 ## Where things are
 
