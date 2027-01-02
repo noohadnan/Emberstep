@@ -1,5 +1,6 @@
 Shader "Emberstep/Sunfall"
 {
+    Properties { _Nature ("Element", Float) = 0 }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Transparent" "Queue"="Transparent+5" }
@@ -38,7 +39,7 @@ Shader "Emberstep/Sunfall"
                             lerp(hash(i + float2(0,1)), hash(i+1), f.x), f.y);
             }
 
-            half4 frag(Varying i) : SV_Target
+            half4 surface(Varying i)
             {
                 float4 uv = i.uv;
                 float alpha = saturate(uv.z);
@@ -78,6 +79,14 @@ Shader "Emberstep/Sunfall"
                 color = lerp(color, half3(2.3,1.9,.77), smoothstep(.48,.53,fire));
                 float glow = pow(saturate(1-d),2);
                 return half4((color * mask + half3(.68,.075,.002)*glow) * alpha, mask*alpha);
+            }
+            float _Nature;
+            half4 frag(Varying i) : SV_Target
+            {
+                half4 c = surface(i);
+                if (_Nature > 1.5) c.rgb = half3(c.r*.67+c.g*.31, c.g*.64+c.r*.13, c.b*.45+c.r*.06);
+                else if (_Nature > .5) c.rgb = half3(c.b*.96+c.g*.13, c.g*.83+c.r*.26, c.r*.91);
+                return c;
             }
             ENDHLSL
         }
