@@ -73,12 +73,14 @@ Press **V** to cycle elements independently of your weapon. The top-left HUD sho
 
 | Element | E support | R ultimate |
 |---|---|---|
-| Fire | **Firefront** sends a widening flame wave up to 11 m. | **Sunfall** leaves a shrinking fire zone for 3.2 seconds. Staying inside for all five pulses adds 19 damage. |
-| Water | **Breaker** pushes opponents away and restores 16 guard on a clean hit. | **Tidefall** finishes in a fountain and restores up to 22 health on landing. |
-| Earth | **Rampart** raises a solid wall for 4.5 seconds. Press **E** again to drive it forward. Leave room between you and the opponent for it to rise. | **Faultline** raises stone pillars on impact and refills guard. |
+| Fire | **Pyre Coil** winds two flames toward the target. The streams hit on the way in and explode where they meet. | **Sunfall** leaves a shrinking fire zone for 3.2 seconds. Staying inside for all five pulses adds 19 damage. Hit a smouldering target with the launcher within 2.5 seconds of Pyre Coil detonating to widen the flames and raise that total to 34. Look for **SUNFALL +**. |
+| Water | **Riptide** wraps the first opponent hit and restores 16 guard. Tap **E** again to freeze them for 1.95 seconds. You can queue this while the water travels. | **Ice Bloom** draws enemies into a waterspout, encases them in ice and shatters it. Restores up to 22 health. A frozen target takes 20 extra damage. |
+| Earth | **Rampart** raises a solid wall for 4.5 seconds. Press **E** again to drive it forward. Leave room between you and the opponent for it to rise. | **Rift Crush** raises the ground beneath you and draws nearby enemies and debris into a falling mass of rock. Absorbs a nearby raised wall for 20 extra damage. Refills guard. |
 | Lightning | **Discharge** surrounds you with five pulses over 2.1 seconds. Stay within 3.65 m to hit. | **Stormstep** dashes past a target. Press **R** again for up to eight passes. The eighth strike hits harder. |
 
-**Fire, water and earth.** Use R on the ground to rush up to eight metres toward a locked target or an enemy ahead. A clean opening hit launches them into the weapon combo below. A guard stops the launch. Tap **left mouse or J** to queue a return cut at the next airborne hit. Each connected return adds 12 damage to the base 85. The greatsword has two opportunities, the other weapons allow up to three. A single tap queues one cut. The original combo still plays if you leave the mouse alone.
+**Water and earth.** Face a target within 11 m or lock on with Tab. Cast **R** on the ground. At the on-screen prompt, tap **R**, **left mouse** or **J** to finish early for 14 bonus damage. The move finishes automatically if you wait. Try **E → E → R** for water or **E → R** for earth. A second earth **E** launches the wall, so choose between pushing it and feeding it into the ultimate.
+
+**Fire.** Use R on the ground to rush up to eight metres toward a locked target or an enemy ahead. A clean opening hit launches them into the weapon combo below. A guard stops the launch. Tap **left mouse or J** to queue a return cut at the next airborne hit. Each connected return adds 12 damage to the base 85. The greatsword has two opportunities, the other weapons allow up to three. A single tap queues one cut. The original combo still plays if you leave the mouse alone.
 
 **Lightning.** Lock on, use **E**, then tap **R**. Each dash started during Discharge gains 5 damage. Press R during a dash to queue the next, or within 0.92 seconds of the pass ending. Hold A or D to pick a side. Click during a dash to follow with your weapon's light attack. The ultimate cooldown runs for six seconds from the most recent cast. Switching elements ends the lightning chain.
 

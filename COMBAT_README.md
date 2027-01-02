@@ -42,13 +42,34 @@ The elemental work starts after `1eeb656`. Inspect just this extension with `git
 | 18738ad | Cast and collision logic, effects, audio, Stormstep chain and interactive air cuts |
 | fa859a4 | HUD prompts, cooldowns and dash camera |
 
-The [controls guide](README.md#elemental-combat) lists the moves. The input action named Sunfall is still the shared R binding. `ElementCombat.cs` is the elemental part of PlayerController3D. `TickSupport` advances a wave independently of the player's next action. `Rush` sweeps the distance that the CharacterController actually moved. Keep the matching Flash exclusion in BladeSweep to avoid double damage. `SunfallCombo.QueueStrike` reserves one return cut. The pose and contact checks use the same clock while the original choreography waits at contact.
+### Element combos
 
-`ElementEffects.cs` renders the support fronts, lightning, stone and water landings. The stone pass writes depth. The arcs use a bright core and translucent halo. Keep both shader assets in Resources. Damage should continue to work with rendering disabled.
+Review this pass with `git diff --stat 22e97e5..HEAD`. See the [controls guide](README.md#elemental-combat) for input and timing.
 
-**Play Mode results.** Temporary keyboard tests on the greatsword registered 43 damage from Firefront, 26 from Breaker and 36 from a pushed Rampart. The standing wall blocked the test line. All three aerial ults registered two additional hits of 12 each. The lightning run reached eight passes, landed a manual sword follow-up and showed charged and uncharged hits. The probe was removed. A Unity Live Content service error was also present before these tests. Unity CLI was inaccessible for telemetry checks.
+| Commit | Review |
+|---|---|
+| c8ddc0b | Freeze notification, registry and subscriber |
+| 8619aa3 | Faceted ice, shale and dust shaders |
+| a0fd111 | Riptide, Ice Bloom, Rift Crush, Pyre Coil and Sunfall synergy |
+| 3b492fe | Camera tracking, move names and second-input prompts |
 
-**Remaining checks.** Review the later rock shader, closer wall placement, water curvature, dash camera and input buffering on the next Play Mode restart. Repeat with the other weapons. Test moving behind cover, letting the chain expire, resetting while the wall is raised and changing elements during cooldown. Check that a ninth R cannot fire until cooldown ends.
+**Inputs and damage.** The action named Sunfall is the shared R binding. `ElementCombat.cs` handles E, recasts, binding and Stormstep. `ElementRitual.cs` owns the two sword-free casts. It moves the hero and duelist through their controllers while the practice post returns to its anchor. The shelf under the player has a temporary collider. The cracks, perimeter stones and orbiting fragments are visual effects. Reset and disable must release every held target and restore both weapon pivots. Water and earth require a visible target within 11 m. A missed acquisition leaves R ready.
+
+**Animation and rendering.** Gather and CastHand in HeroPose use the same clock as CameraTargetProxy3D and ElementSurfaces. The latter shares the mesh with ElementEffects. Keep the two shader assets in Resources. SunfallCombo handles only fire. Its launcher checks the target of Pyre Coil and passes the result to SunfallFire on landing. The fire ring and damage share a radius. Keep the Flash exclusion in BladeSweep to avoid double damage.
+
+**Play Mode checks.** Temporary greatsword tests in GameDev confirmed the following. The test component was removed afterward.
+
+| Input | Observed |
+|---|---|
+| Water E twice | 18 + 13 damage. The duelist stopped, thawed and resumed moving. A second press during travel worked. |
+| Water R on frozen dummy | 104 automatic or 118 with J during the prompt, before adding E damage |
+| Earth E, then E | Solid wall blocked the path. Push dealt 36. |
+| Earth R | The hero rose 1.13 m, the duelist rose about 5.4 m and the slam dealt 96 per target. |
+| Earth E, R, timed R | The raised wall was consumed. The duelist and dummy each took 130. Reset during another cast restored the weapon, position and control. |
+| Fire E, R and extra cuts | 46 from E, 85 base plus two 12-point cuts, then five ticks totalling 34. Combined damage was 189. |
+| Lightning E and chained R | Eight passes with an attack follow-up. |
+
+**Remaining checks.** Repeat with dual blades, katana and naginata, especially in tight alleys. Check camera clearance near rooftops and low frame rates. The editor logged a pre-existing Live Content service error. The Unity CLI executable was inaccessible for console and telemetry validation. Registry JSON parsed and all ten ability identifiers appeared in the editor log.
 
 ## Where to tune
 
