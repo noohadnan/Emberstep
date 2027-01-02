@@ -46,7 +46,7 @@ namespace Emberstep
         float _yaw;
         float _pitch = 11f;
         float _distance = 3.0f;
-        float _battleBlend, _sunfall, _coil, _pairBlend, _lead, _rush;
+        float _battleBlend, _sunfall, _pairBlend, _lead, _rush;
         bool _wasPlaying;
         readonly RaycastHit[] _camHits = new RaycastHit[12];
 
@@ -178,16 +178,14 @@ namespace Emberstep
                 }
             }
 
-            // Drop towards the shoulder as the blade lights, then open sideways for the cut.
+            // Open up during the draw. Keep the same lens through every cut and the slam.
             bool casting = hero != null && hero.CurrentMove?.Sunfall == true;
-            bool coil = casting && hero.Phase == StrikePhase.Windup;
-            _sunfall = Mathf.Lerp(_sunfall, casting && hero.Phase != StrikePhase.Recover ? 1f : 0f, 1f - Mathf.Exp(-8f * dt));
-            _coil = Mathf.Lerp(_coil, coil ? 1f : 0f, 1f - Mathf.Exp(-(coil ? 9f : 15f) * dt));
-            float yaw = _yaw - (_sunfall - _coil) * (foe != null ? 24f : 13f);
-            float pitch = _pitch - _coil * 6f;
-            targetHeight -= _coil * 0.24f;
-            targetFov += 7f * _sunfall - 14f * _coil;
-            targetRadius += 0.8f * _sunfall - 1.10f * _coil;
+            _sunfall = Mathf.Lerp(_sunfall, casting ? 1f : 0f, 1f - Mathf.Exp(-(casting ? 10f : 5f) * dt));
+            float yaw = _yaw - _sunfall * (foe != null ? 19f : 12f);
+            float pitch = Mathf.Lerp(_pitch, 10f, _sunfall);
+            targetFov = Mathf.Lerp(targetFov, 61f, _sunfall);
+            targetRadius = Mathf.Lerp(targetRadius, 4.7f, _sunfall);
+            targetShoulder *= 1f - _sunfall;
             // Open the frame for the pass and keep both shoulders in view between repeated dashes.
             bool rushing = hero != null && hero.Flashing;
             _rush = Mathf.Lerp(_rush, rushing ? 1f : 0f, 1f - Mathf.Exp(-(rushing ? 17f : 5f) * dt));
@@ -201,18 +199,19 @@ namespace Emberstep
                 var combo = hero.Combo;
                 Vector3 other = combo.Victim.position;
                 float w = combo.Framing;
-                Vector3 middle = Vector3.Lerp(heroTarget.position, other, 0.78f + 0.10f * combo.Descent);
+                Vector3 middle = Vector3.Lerp(heroTarget.position, other, 0.63f + 0.12f * combo.Descent);
+                // Lead the drop so camera damping does not leave the landing below the frame.
+                middle.y -= 1.32f * Mathf.Sin(Mathf.PI * combo.Descent);
                 focus = Vector3.Lerp(focus, middle, w);
                 float heading = Mathf.Atan2(combo.Direction.x, combo.Direction.z) * Mathf.Rad2Deg;
                 yaw = Mathf.LerpAngle(yaw, heading - 51f - 20f * combo.Follow + 17f * combo.Descent + combo.Bank * .64f, w);
-                pitch = Mathf.Lerp(pitch, -5f + 10f * combo.Follow + 20f * combo.Descent, w);
+                pitch = Mathf.Lerp(pitch, 3f + 6f * combo.Follow + 17f * combo.Descent, w);
                 float split = Mathf.Abs(other.y - heroTarget.position.y);
-                targetRadius = Mathf.Lerp(targetRadius, (hero.Weapon == Armory.Greatsword ? 5.45f : 4.92f) + split * 0.72f + combo.Descent * 2.15f, w);
+                targetRadius = Mathf.Lerp(targetRadius, 5.8f + split * .48f + combo.Descent * 1.3f, w);
                 targetHeight = Mathf.Lerp(targetHeight, 1.03f, w);
                 targetShoulder *= 1f - w;
                 float close = combo.Follow * (1f - combo.Descent);
-                bank = combo.Bank * close * w;
-                targetFov += w * (6f + 4f * combo.Descent - close * (8f + 3f * combo.Accent));
+                bank = combo.Bank * close * w * .55f;
             }
             if (hero != null && hero.Channeling)
             {
@@ -251,12 +250,12 @@ namespace Emberstep
             transform.rotation = yawRot;
 
             if (_composer != null)
-                _composer.TargetOffset = new Vector3(0f, Mathf.Lerp(-0.04f, -0.02f, _battleBlend), Mathf.Lerp(0.9f, 1.5f, _battleBlend));
+                _composer.TargetOffset = new Vector3(0f, Mathf.Lerp(-0.04f, -0.02f, _battleBlend), Mathf.Lerp(0.9f, 1.5f, _battleBlend) * (1f - _sunfall));
             if (_cmCam != null)
             {
                 var lens = _cmCam.Lens;
-                float punch = FeelAndVfxManager.Instance != null ? FeelAndVfxManager.Instance.CameraPunch : 0f;
-                lens.Dutch = 3f * _coil - 2f * _sunfall + bank;
+                float punch = FeelAndVfxManager.Instance != null ? FeelAndVfxManager.Instance.CameraPunch * (1f - _sunfall) : 0f;
+                lens.Dutch = bank;
                 lens.FieldOfView = Mathf.Lerp(lens.FieldOfView, targetFov - punch * 6f, 1f - Mathf.Exp(-(punch > 0.1f ? 17f : 6f) * dt));
                 _cmCam.Lens = lens;
             }
