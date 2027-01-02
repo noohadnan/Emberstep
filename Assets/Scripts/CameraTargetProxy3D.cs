@@ -46,7 +46,7 @@ namespace Emberstep
         float _yaw;
         float _pitch = 11f;
         float _distance = 3.0f;
-        float _battleBlend, _sunfall, _coil, _pairBlend, _lead;
+        float _battleBlend, _sunfall, _coil, _pairBlend, _lead, _rush;
         bool _wasPlaying;
         readonly RaycastHit[] _camHits = new RaycastHit[12];
 
@@ -188,6 +188,13 @@ namespace Emberstep
             targetHeight -= _coil * 0.24f;
             targetFov += 7f * _sunfall - 14f * _coil;
             targetRadius += 0.8f * _sunfall - 1.10f * _coil;
+            // Open the frame for the pass and keep both shoulders in view between repeated dashes.
+            bool rushing = hero != null && hero.Flashing;
+            _rush = Mathf.Lerp(_rush, rushing ? 1f : 0f, 1f - Mathf.Exp(-(rushing ? 17f : 5f) * dt));
+            targetRadius += 1.63f * _rush;
+            targetFov += 9f * _rush;
+            targetShoulder *= 1f - _rush;
+            pitch += 6f * _rush;
             float bank = 0f;
             if (casting && hero.Combo.Active)
             {

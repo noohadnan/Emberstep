@@ -33,6 +33,12 @@ namespace Emberstep
         SafeAreaFitter _safeAreaFitter;
 
         Image _healthFill, _guardFill, _emberFill, _foeHealthFill, _foeGuardFill;
+        TextMeshProUGUI _nature, _support, _strikeHint;
+        static readonly string[] Elements = { "FIRE", "WATER", "EARTH", "LIGHTNING" };
+        static readonly string[] Supports = { "FIREFRONT", "BREAKER", "RAMPART", "DISCHARGE" };
+        static readonly string[] Ultimates = { "SUNFALL", "TIDEFALL", "FAULTLINE", "STORMSTEP" };
+        static readonly Color[] Accents = { new Color(1f,.61f,.27f), new Color(.39f,.91f,1f),
+            new Color(.95f,.79f,.51f), new Color(.69f,.81f,1f) };
         TextMeshProUGUI _vault, _legend, _flaskText, _artText, _foeName, _callout;
         GameObject _foeBar;
         readonly Image[] _weaponSlots = new Image[Armory.All.Length];
@@ -129,6 +135,7 @@ namespace Emberstep
                     _lockMark.transform.rotation = cam.transform.rotation * Quaternion.Euler(0f, 0f, 45f);
                 }
             }
+            if (_strikeHint != null) _strikeHint.gameObject.SetActive(live && (hero.CurrentMove?.Sunfall == true || hero.Flashing || hero.CanChain));
             if (!live) return;
 
             bool cinematic = hero.CurrentMove?.Sunfall == true;
@@ -140,8 +147,25 @@ namespace Emberstep
             _emberFill.color = hero.EmberFraction >= hero.ArtCostFraction ? Palette.SlashHeavyCore : Palette.RoofGoldDark;
             _flaskText.text = $"FLASKS  {hero.Flasks}";
             _artText.text = hero.Weapon.ArtName;
-            _vault.text = hero.VaultWait > 0f ? $"R   SUNFALL   {Mathf.CeilToInt(hero.VaultWait)}s" : "R   SUNFALL";
-            _vault.color = hero.VaultWait > 0f ? Palette.UiTextSecondary : Palette.LanternCore;
+            int element = (int)hero.Nature;
+            Color accent = Accents[element];
+            _nature.text = "V   " + Elements[element];
+            _nature.color = accent;
+            _support.text = hero.WallRaised ? "E   PUSH WALL" : "E   " + Supports[element] +
+                (hero.SupportWait > 0f ? $"   {Mathf.CeilToInt(hero.SupportWait)}s" : "");
+            _support.color = hero.WallRaised ? Accents[2] : hero.SupportWait > 0f ? Palette.UiTextSecondary : accent;
+            _vault.text = "R   " + Ultimates[element] + (hero.CanChain || hero.Flashing ? $"   {hero.Flashes}/8"
+                : hero.VaultWait > 0f ? $"   {Mathf.CeilToInt(hero.VaultWait)}s" : "");
+            _vault.color = hero.VaultWait > 0f && !hero.CanChain ? Palette.UiTextSecondary : accent;
+            if (_strikeHint.gameObject.activeSelf)
+            {
+                _strikeHint.color = accent;
+                _strikeHint.text = hero.Flashing ? $"STORMSTEP    {hero.Flashes}/8     /     LMB OR J   CUT"
+                    : hero.CanChain ? $"R   DASH AGAIN    {hero.Flashes}/8     /     {hero.ChainTime:F1}s"
+                    : hero.Combo.CanStrike || (cinematic && !hero.Combo.Active && hero.Phase != StrikePhase.Recover)
+                        ? "LMB OR J    /    FOLLOW-UP CUT"
+                    : hero.Combo.Active && hero.Combo.ExtraCount > 0 ? $"EXTRA CUTS    {hero.Combo.ExtraCount}" : "";
+            }
             _legend.text = GameLoop.Instance.Duelist is Duelist3D incoming && incoming.CanCounter
                 ? "SWIPE WITH LEFT MOUSE TO PARRY    /    RMB GUARD    /    SHIFT DODGE"
                 : !hero.Steering
@@ -371,6 +395,14 @@ namespace Emberstep
         {
             _hudPanel = CreateRect("HudPanel", parent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
+            _strikeHint = CreateText("StrikeHint", parent, "", 22, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            var hint = _strikeHint.rectTransform;
+            hint.anchorMin = hint.anchorMax = new Vector2(.5f, 0f);
+            hint.anchoredPosition = new Vector2(0f, 115f);
+            hint.sizeDelta = new Vector2(800f, 44f);
+            _strikeHint.outlineWidth = .24f;
+            _strikeHint.outlineColor = new Color32(12, 18, 28, 235);
+            _strikeHint.gameObject.SetActive(false);
             _hudVisibility = _hudPanel.AddComponent<CanvasGroup>();
             BuildVitals(_hudPanel.transform);
 
@@ -451,7 +483,13 @@ namespace Emberstep
             _emberFill = CreateBar("Ember", card, new Vector2(-88f, 14f), new Vector2(220f, 14f), Palette.SlashHeavyCore);
             _artText = CreateText("ArtText", card, "", 15, FontStyles.Bold, Palette.UiTextSecondary, TextAlignmentOptions.Right);
             Place(_artText.rectTransform, new Vector2(118f, 14f), new Vector2(160f, 22f));
-            _vault = CreateText("Sunfall", card, "", 15, FontStyles.Bold, Palette.LanternCore, TextAlignmentOptions.Right);
+            var skills = CreatePanel("Elements", parent, new Vector2(0f, 1f), new Vector2(256f, -244f),
+                new Vector2(432f, 42f), Palette.WithAlpha(Palette.UiPanel, .88f));
+            _nature = CreateText("Nature", skills, "", 16, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Left);
+            Place(_nature.rectTransform, new Vector2(-102f, 0f), new Vector2(192f, 28f));
+            _support = CreateText("Support", skills, "", 16, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Right);
+            Place(_support.rectTransform, new Vector2(95f, 0f), new Vector2(206f, 28f));
+            _vault = CreateText("Ultimate", card, "", 15, FontStyles.Bold, Palette.LanternCore, TextAlignmentOptions.Right);
             Place(_vault.rectTransform, new Vector2(96f, -12f), new Vector2(202f, 22f));
             _flaskText = CreateText("FlaskText", card, "", 16, FontStyles.Bold, Palette.RoofTealLight, TextAlignmentOptions.Left);
             Place(_flaskText.rectTransform, new Vector2(-98f, -12f), new Vector2(200f, 22f));
