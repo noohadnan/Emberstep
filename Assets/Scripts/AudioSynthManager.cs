@@ -19,8 +19,9 @@ namespace Emberstep
 
         AudioSource _ambientSource;
         AudioSource _sfxSource;
+        ElementAudio _elements;
 
-        AudioClip _ambientClip, _ignition, _fireBurst, _voltage, _surf;
+        AudioClip _ambientClip, _ignition, _fireBurst;
         AudioClip _uiClickClip;
         AudioClip _lightSwingClip;
         AudioClip _heavyWindupClip;
@@ -58,8 +59,7 @@ namespace Emberstep
             _ambientClip = SynthCourtyardAmbient();
             _ignition = FireSound(true);
             _fireBurst = FireSound(false);
-            _voltage = ElementNoise(true);
-            _surf = ElementNoise(false);
+            _elements = new ElementAudio(gameObject);
             _uiClickClip = SynthUiClick();
             _lightSwingClip = SynthLightSwing();
             _heavyWindupClip = SynthHeavyWindup();
@@ -92,6 +92,7 @@ namespace Emberstep
             {
                 GameLoop.Instance.StateChanged += OnStateChanged;
                 GameLoop.Instance.Moment += OnMoment;
+                GameLoop.Instance.SandboxReset += _elements.Stop;
             }
         }
 
@@ -101,7 +102,9 @@ namespace Emberstep
             {
                 GameLoop.Instance.StateChanged -= OnStateChanged;
                 GameLoop.Instance.Moment -= OnMoment;
+                if (_elements != null) GameLoop.Instance.SandboxReset -= _elements.Stop;
             }
+            _elements?.Dispose();
             if (Instance == this) Instance = null;
         }
 
@@ -127,14 +130,12 @@ namespace Emberstep
         void OnStateChanged(RunState state)
         {
             _isPaused = state == RunState.Paused;
+            _elements.Pause(_isPaused);
             ApplyVolumes();
         }
 
-        internal void PlayIce()
-        {
-            PlayClip(_glintClip, .64f, 1.44f, 1.60f);
-            PlayClip(_blockClip, .50f, 1.82f, 2.04f);
-        }
+        internal void PlayTerrain(ElementAudio.Cue cue, float gain = 1f) => _elements.Play(cue, SfxVolume * gain);
+        internal void PlayIce() => PlayTerrain(ElementAudio.Cue.Ice, .72f);
 
         public void PlayDrawRing() => PlayClip(_glintClip, .48f, .72f, .83f);
         public void PlayFireBurst() => PlayClip(_fireBurst, 0.95f, 0.97f, 1.03f);
@@ -152,7 +153,8 @@ namespace Emberstep
         {
             switch (moment)
             {
-                case CombatMoment.Tidefall: case CombatMoment.Faultline: PlayLightSwing(); break;
+                case CombatMoment.Tidefall: PlayTerrain(ElementAudio.Cue.Swell, .74f); break;
+                case CombatMoment.Faultline: PlayTerrain(ElementAudio.Cue.Split, .84f); break;
                 case CombatMoment.Sunfall: PlayClip(_ignition, 0.72f, 1f, 1f); break;
                 case CombatMoment.Parry: PlayClip(_parryClip, 1.0f, 0.97f, 1.05f); break;
                 case CombatMoment.Block: PlayClip(_blockClip, 0.75f, 0.92f, 1.06f); break;
@@ -273,33 +275,11 @@ namespace Emberstep
         {
             switch (element)
             {
-                case Element.Lightning: PlayClip(_voltage, .78f, .9f, 1.13f); break;
-                case Element.Water: PlayClip(_surf, .91f, .91f, 1.04f); break;
-                case Element.Earth: PlayClip(_heavyImpactClip, .87f, .64f, .78f); break;
+                case Element.Lightning: PlayTerrain(ElementAudio.Cue.Charge, .65f); break;
+                case Element.Water: PlayTerrain(ElementAudio.Cue.Lash); break;
+                case Element.Earth: PlayTerrain(ElementAudio.Cue.Wall, .86f); break;
                 default: PlayFireBurst(); break;
             }
-        }
-
-        static AudioClip ElementNoise(bool bolt)
-        {
-            const int rate = 44100;
-            float[] data = new float[bolt ? 21900 : 40500];
-            var rng = new System.Random(bolt ? 188 : 526);
-            float low = 0f, mid = 0f, pop = 0f;
-            for (int i = 0; i < data.Length; i++)
-            {
-                float t = i / (float)data.Length;
-                float noise = (float)rng.NextDouble()*2f - 1f;
-                low += (noise-low) * .024f;
-                mid += (noise-mid) * .31f;
-                if (rng.NextDouble() < .00088) pop = 1f;
-                pop *= .979f;
-                float s = bolt ? ((noise-mid) * (Mathf.Exp(-t*23f) + pop*.75f) +
-                    4.2f*low*Mathf.Exp(-t*3f)) * (1f-t)
-                    : (mid + low*3f + noise*.38f*pop)*Mathf.Sin(Mathf.PI*Mathf.Pow(t,.6f));
-                data[i] = (float)System.Math.Tanh(s) * Fade(i,data.Length,rate);
-            }
-            return MakeClip(bolt ? "Static crack" : "Surf", data, rate);
         }
 
         static AudioClip FireSound(bool charge)
