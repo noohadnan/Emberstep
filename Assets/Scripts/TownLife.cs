@@ -66,6 +66,7 @@ namespace Emberstep
         void Awake()
         {
             StrikeProp.Prepare(GameObject.Find("Arena_CircularCourtyard/Environment/Props"));
+            TownStructure.Prepare(transform);
             foreach (var npc in stationaryNpcs)
                 if (npc?.root != null) npc.body = npc.root.GetComponent<Townsfolk>();
             CreateAmbientLeaves();
@@ -128,7 +129,7 @@ namespace Emberstep
                     for (int k = 0; k < walkers.Length && want > 0f; k++)
                     {
                         var o = walkers[k];
-                        if (k == i || o == null || o.root == null) continue;
+                        if (k == i || o == null || o.root == null || (o.body != null && o.body.Impact.Down)) continue;
                         Vector3 gap = o.root.position - pos;
                         if (gap.sqrMagnitude < 1.7f && Vector3.Dot(o.root.forward, w.root.forward) > 0.3f && Blocks(gap, dir, 1.3f)) want = Mathf.Min(want, o.pace * 0.85f);
                     }

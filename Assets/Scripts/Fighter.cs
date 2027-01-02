@@ -12,7 +12,7 @@ namespace Emberstep
         public Fighter By;
         public int Damage;
         public float GuardDamage;
-        public bool Heavy, Unblockable, Intercepted, Sunfall;
+        public bool Heavy, Unblockable, Intercepted, Sunfall, SilentImpact, Burning;
         public Vector3 Direction, Point, Cut;
     }
 
@@ -193,6 +193,7 @@ namespace Emberstep
             strike.By = this;
             strike.Intercepted = intercepted;
             strike.Sunfall = move.Sunfall;
+            strike.SilentImpact = move.SilentImpact;
             strike.Point = point;
             strike.Cut = cut;
             Vector3 to = Vector3.ProjectOnPlane(target.Body.position - transform.position, Vector3.up);
@@ -345,6 +346,9 @@ namespace Emberstep
 
         // ---- Movement ----------------------------------------------------------------
 
+        // Water slows self-propelled steps and lunges. Knockback and cinematic carries keep their timing.
+        protected virtual float MovementScale => 1f;
+
         protected void Motor(Vector3 wish, Vector3? leap = null, Vector3 step = default)
         {
             if (_guardWait > 0f) _guardWait -= Time.deltaTime;
@@ -359,10 +363,10 @@ namespace Emberstep
                 float turn = Mathf.Clamp01(-Vector3.Dot(_stride.normalized, wish.normalized));
                 traction = 1.32f + turn * .86f;
             }
-            _stride = Vector3.MoveTowards(_stride, wish, acceleration * traction * Time.deltaTime);
+            _stride = Vector3.MoveTowards(_stride, wish * MovementScale, acceleration * traction * Time.deltaTime);
             _push = Vector3.MoveTowards(_push, Vector3.zero, 26f * Time.deltaTime);
             if (leap.HasValue) _velocity.y = 0f;
-            var flags = _cc.Move(leap ?? (step + Lunge() + (_stride + _drive + _push + Vector3.up * _velocity.y) * Time.deltaTime));
+            var flags = _cc.Move(leap ?? ((step + Lunge()) * MovementScale + (_stride + _drive * MovementScale + _push + Vector3.up * _velocity.y) * Time.deltaTime));
             if ((flags & CollisionFlags.Sides) != 0 && _push.sqrMagnitude > 30f)
             {
                 Vector3 impact = Chest + _push.normalized * _cc.radius;

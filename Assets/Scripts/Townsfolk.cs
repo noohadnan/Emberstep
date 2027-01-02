@@ -80,7 +80,7 @@ namespace Emberstep
 
         void LateUpdate()
         {
-            if (Impact.Held && _posed) return;
+            if (_posed && (Impact.Held || (Impact.Down && Impact.FallWeight >= 1f))) return;
             _owed += Time.deltaTime;
             var cam = Camera.main;
             if (cam == null || _owed <= 0f) return;

@@ -285,7 +285,7 @@ namespace Emberstep
         protected override void OnHurt(in Strike s)
         {
             GameLoop.Instance.RecordDummyHit(s.Point, Mathf.RoundToInt(s.Damage * (GuardBroken ? 1.25f : 1f)), s.Heavy);
-            AudioSynthManager.Instance?.PlayBodyImpact(s.Heavy);
+            if (!s.SilentImpact) AudioSynthManager.Instance?.PlayBodyImpact(s.Heavy);
             if (Health <= 0f || Bound || Captured != null) return;
             if (!_awake) { Wake(); return; }
             if (Stunned) return;

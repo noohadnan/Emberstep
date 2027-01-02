@@ -13,7 +13,7 @@ namespace Emberstep
         public int Damage = 20;
         public float GuardDamage = 15f;
         public bool Heavy, Slam, Unblockable, Armored;
-        public bool Sunfall, Flash;
+        public bool Sunfall, Flash, SilentImpact;
         public bool Falling;                              // carries on from a plunge with the weapon already raised
     }
 

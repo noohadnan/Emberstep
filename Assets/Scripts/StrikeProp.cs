@@ -18,7 +18,13 @@ namespace Emberstep
                 string name = root.name;
                 if (!(name.StartsWith("Goods_") || name.StartsWith("Potted_Plants_") || name.StartsWith("Fire_Buckets_")
                     || name.StartsWith("Training_Props_") || name.StartsWith("Weapon_Rack_") || name.StartsWith("Rice_Bales_")
-                    || name.StartsWith("Clutter_") || name.StartsWith("Sign_Hanging_") || name.StartsWith("Handcart_"))) continue;
+                    || name.StartsWith("Clutter_") || name.StartsWith("Street_Clutter_") || name.StartsWith("Street_Lamp_")
+                    || name.StartsWith("Broken_Cart_") || name.StartsWith("Stone_Lantern_") || name.StartsWith("Rest_Bench_")
+                    || name.StartsWith("Market_Stall_") || name.StartsWith("Tea_Stall_") || name.StartsWith("Cafe_Table_")
+                    || name.StartsWith("Bamboo_Fence_") || name.StartsWith("Stone_Planter_") || name.StartsWith("Laundry_Frame_")
+                    || name.StartsWith("Dye_Racks_") || name.StartsWith("Carpenter_Bench_") || name.StartsWith("Nobori_Banner_")
+                    || name.StartsWith("Signpost_") || name.StartsWith("Notice_Board_") || name.StartsWith("Ema_Rack_")
+                    || name.StartsWith("Sign_Hanging_") || name.StartsWith("Handcart_"))) continue;
                 var meshes = root.GetComponentsInChildren<MeshFilter>();
                 Bounds bounds = default;
                 bool first = true;

@@ -12,45 +12,51 @@ namespace Emberstep
         internal bool Stopped => Held || Time.time < _stunUntil || Down;
         internal bool Down => Health <= 0;
         internal int Health { get; private set; }
-        internal float FallWeight => Down ? Mathf.SmoothStep(0f,1f,(_recover-Time.time)/.56f) *
-            Mathf.SmoothStep(0f,1f,(Time.time-_recover+5f)/.36f) : 0f;
+        internal float FallWeight => Down ? Mathf.SmoothStep(0f,1f,(Time.time-_fellAt)/.41f) : 0f;
         public Transform Body => transform;
         public bool CanBeStruck => this != null && isActiveAndEnabled && !Down;
         StrikeProp _prop;
-        BoxCollider _box;
+        BoxCollider _box, _solid;
+        CapsuleCollider _body;
         Renderer[] _pieces;
-        bool[] _visible;
-        float _recover, _stunUntil;
-        int Maximum => Person != null ? 80 : 42;
+        float _fellAt, _stunUntil, _slowUntil;
+        internal bool Slowed => Time.time < _slowUntil;
+        internal void Slow(float seconds) => _slowUntil = Mathf.Max(_slowUntil,Time.time+seconds);
+        internal int Maximum => Person != null ? 80 : 42;
 
         void Awake()
         {
             Person = GetComponent<Townsfolk>();
             _prop = GetComponent<StrikeProp>();
-            if (_prop != null)
-            {
-                _box = GetComponent<BoxCollider>();
-                _pieces = GetComponentsInChildren<Renderer>();
-                _visible = new bool[_pieces.Length];
-                for (int i=0;i<_pieces.Length;i++) _visible[i] = _pieces[i].enabled;
-            }
+            _body = GetComponent<CapsuleCollider>();
+            _box = GetComponent<BoxCollider>();
             Health = Maximum;
         }
 
+        internal void LinkSolid(BoxCollider solid) => _solid = solid;
         void OnEnable() => All.Add(this);
         void OnDisable() => All.Remove(this);
 
+        void Hide()
+        {
+            _pieces ??= GetComponentsInChildren<Renderer>(true);
+            foreach (var piece in _pieces) piece.forceRenderingOff = true;
+        }
+
         internal void Restore()
         {
-            if (Down) CancelInvoke(nameof(Restore));
-            if (Down && _prop != null)
+            CancelInvoke();
+            if (Down)
             {
-                for(int i=0;i<_pieces.Length;i++) _pieces[i].enabled = _visible[i];
-                _box.enabled = true;
+                if (_pieces != null)
+                    foreach(var piece in _pieces) if (piece != null) piece.forceRenderingOff = false;
+                if (_solid != null) _solid.enabled = true;
+                if (_body != null) _body.enabled = true;
+                if (_box != null) _box.enabled = true;
             }
             Health = Maximum;
             Held = false;
-            _recover = _stunUntil = 0f;
+            _fellAt = _stunUntil = _slowUntil = 0f;
         }
 
         // Props can have a pivot buried inside a stall. Test their exposed surface.
@@ -61,11 +67,16 @@ namespace Emberstep
         public StrikeResult ReceiveStrike(in Strike strike)
         {
             if (!CanBeStruck) return StrikeResult.Missed;
+            int before = Health;
             Health = Mathf.Max(strike.Sunfall && Person != null ? 1 : 0, Health-strike.Damage);
             if (Person != null)
             {
-                Person.Flinch(strike.By.transform.position);
-                Stun(strike.Heavy ? .68f : .22f);
+                GameShellUI.Instance?.ShowTownHit(this,before-Health);
+                if (!strike.Burning)
+                {
+                    Person.Flinch(strike.By.transform.position);
+                    Stun(strike.Heavy ? .68f : .22f);
+                }
             }
             else
             {
@@ -73,15 +84,20 @@ namespace Emberstep
                 if (Down)
                 {
                     _box.enabled = false;
-                    foreach(var piece in _pieces) piece.enabled = false;
+                    if (_solid != null) _solid.enabled = false;
+                    Hide();
                     FeelAndVfxManager.Instance?.SurfaceImpact(strike.Point, strike.Direction,true,true);
                     FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
                 }
             }
             if (!Down) return StrikeResult.Hit;
             Held = false;
-            _recover = Time.time + 5f;
-            Invoke(nameof(Restore), 5f);
+            _fellAt = Time.time;
+            if (Person != null)
+            {
+                if (_body != null) _body.enabled = false;
+                Invoke(nameof(Hide), 1.05f);
+            }
             return StrikeResult.Killed;
         }
     }

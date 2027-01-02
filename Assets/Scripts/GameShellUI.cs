@@ -101,6 +101,74 @@ namespace Emberstep
             if (Instance == this) Instance = null;
         }
 
+        sealed class TownBar
+        {
+            public TownImpact Target;
+            public RectTransform Panel;
+            public TextMeshProUGUI Label;
+            public Image Fill;
+            public float Until;
+        }
+
+        // Screen-space bars stay legible when the player's weapon crosses the camera.
+        readonly TownBar[] _townBars = new TownBar[12];
+
+        internal void ShowTownHit(TownImpact target, int damage)
+        {
+            if (_hudPanel == null) return;
+            int slot = 0;
+            for (int i=0;i<_townBars.Length;i++)
+            {
+                var bar = _townBars[i];
+                if (bar == null) break;
+                if (bar.Target == target) { slot = i; break; }
+                if (bar.Until < _townBars[slot].Until) slot = i;
+            }
+            if (_townBars[slot]?.Target != target && _townBars[slot]?.Until > Time.time)
+            {
+                int empty = System.Array.IndexOf(_townBars,null);
+                if (empty >= 0) slot = empty;
+            }
+            var item = _townBars[slot];
+            if (item == null)
+            {
+                item = _townBars[slot] = new TownBar();
+                item.Panel = (RectTransform)CreatePanel("Town health",_hudPanel.transform,
+                    Vector2.zero,Vector2.zero,new Vector2(148,42),Palette.UiPanelElevated);
+                item.Label = CreateText("Loss",item.Panel,"",19,FontStyles.Bold,Color.white,TextAlignmentOptions.Center);
+                Place(item.Label.rectTransform,new Vector2(0,5),new Vector2(146,28));
+                item.Fill = CreateBar("Health",item.Panel,new Vector2(0,-11),new Vector2(139,10),new Color(1,.34f,.21f));
+            }
+            item.Target = target;
+            item.Label.text = target.Down ? $"<color=#ffb489>-{damage}   DOWN</color>" :
+                $"<color=#ffb489>-{damage}</color>    {target.Health} / {target.Maximum}";
+            item.Fill.fillAmount = target.Health/(float)target.Maximum;
+            item.Until = Time.time + (target.Down ? .95f : 3.6f);
+        }
+
+        void LateUpdate()
+        {
+            if (_townBars[0] == null) return;
+            var cam = Camera.main;
+            if (cam == null) return;
+            foreach (var bar in _townBars)
+            {
+                if (bar == null) break;
+                var target = bar.Target;
+                if (target == null || Time.time >= bar.Until || target.Health >= target.Maximum)
+                {
+                    bar.Panel.gameObject.SetActive(false);
+                    bar.Until = 0;
+                    continue;
+                }
+                Vector3 world = target.Body.position + Vector3.up * (target.Body.lossyScale.y*1.99f - target.FallWeight);
+                Vector3 vp = cam.WorldToViewportPoint(world);
+                bool visible = vp.z > 0 && vp.z < 19 && vp.x > 0 && vp.x < 1 && vp.y > 0 && vp.y < 1;
+                bar.Panel.gameObject.SetActive(visible);
+                if (visible) bar.Panel.anchorMin = bar.Panel.anchorMax = new Vector2(vp.x,vp.y);
+            }
+        }
+
         void Update()
         {
             if (_titlePanel != null && _titlePanel.activeSelf && _titlePrompt != null)

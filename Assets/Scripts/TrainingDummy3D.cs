@@ -33,7 +33,7 @@ namespace Emberstep
 
         public StrikeResult ReceiveStrike(in Strike strike)
         {
-            TakeHit(strike.Damage, strike.Heavy, strike.Direction + strike.Cut * 0.68f, strike.Point);
+            TakeHit(strike.Damage, strike.Heavy, strike.Direction + strike.Cut * 0.68f, strike.Point, strike.SilentImpact);
             return StrikeResult.Hit;
         }
 
@@ -48,7 +48,7 @@ namespace Emberstep
             wobblePivot.localRotation = Quaternion.Euler(_wobbleAngle.x, 0f, _wobbleAngle.y);
         }
 
-        void TakeHit(int damage, bool isHeavy, Vector3 hitDirection, Vector3 point)
+        void TakeHit(int damage, bool isHeavy, Vector3 hitDirection, Vector3 point, bool silent)
         {
             Vector3 flat = new Vector3(hitDirection.x, 0f, hitDirection.z).normalized;
             flat = transform.InverseTransformDirection(flat);
@@ -58,7 +58,7 @@ namespace Emberstep
             if (_flashRoutine != null) StopCoroutine(_flashRoutine);
             _flashRoutine = StartCoroutine(HitFlash(isHeavy));
 
-            AudioSynthManager.Instance?.PlayDummyImpact(isHeavy);
+            if (!silent) AudioSynthManager.Instance?.PlayDummyImpact(isHeavy);
             GameLoop.Instance?.RecordDummyHit(point, damage, isHeavy);
         }
 
