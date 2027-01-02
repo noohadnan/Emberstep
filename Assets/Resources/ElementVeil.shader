@@ -49,6 +49,36 @@ Shader "Emberstep/ElementVeil"
                     float glow = exp2(-d*6.8) * (1-d);
                     return half4((i.color.rgb * glow * 1.8 + half3(1.6,1.8,2.0) * core)*opacity, core*opacity);
                 }
+                if (mode > 5.5)
+                {
+                    float cloud = noise(i.uv.xy*3 + i.uv.w - t*.9);
+                    float a = saturate(1.15-d+cloud*.6-i.uv.x)*opacity*(1-d*d);
+                    return half4(float3(.43,.36,.27)*(.56+.77*cloud)*a,a);
+                }
+                if (mode > 4.5)
+                {
+                    // Cool sediment, chips on the exposed edges and a darker underside.
+                    float3 n = normalize(cross(ddx(i.world), ddy(i.world)));
+                    float2 plane = float2(i.world.x + i.world.z*.63, i.world.y*2.3 + i.world.z*.28);
+                    float grain = noise(plane*3+i.uv.w) + noise(plane*14)*.38 + noise(plane*42)*.19;
+                    float light = .32 + .68 * saturate(dot(n,normalize(float3(-.55,.88,.31))));
+                    float bevel = smoothstep(.90,1,d)*.18 + smoothstep(.94,1,i.uv.x)*.22;
+                    float3 col = i.color.rgb * (.52+grain*.57) * (light+bevel);
+                    return half4(col*opacity, opacity);
+                }
+                if (mode > 3.5)
+                {
+                    float3 n = normalize(cross(ddx(i.world), ddy(i.world)));
+                    float3 view = normalize(_WorldSpaceCameraPos - i.world);
+                    float rim = pow(1-saturate(abs(dot(view,n))), 2);
+                    float shine = pow(abs(dot(n,normalize(view+float3(.45,.84,-.29)))), 21);
+                    float frost = noise(i.uv.xy*float2(6,2)+i.uv.w);
+                    float seam = smoothstep(.88,1,d) + smoothstep(.82,1,i.uv.x);
+                    float3 ice = lerp(float3(.014,.14,.36),float3(.20,.89,1.24),
+                        saturate(.13+.28*n.y+.54*i.uv.x+frost*.27+rim));
+                    ice += float3(.68,.92,1.02) * (seam*.57 + shine*1.55 + .13*frost);
+                    return half4(ice*opacity,opacity);
+                }
                 if (mode > 2.5)
                 {
                     float2 stone = float2(i.uv.y*.45+i.uv.w*8, i.uv.x*4);
