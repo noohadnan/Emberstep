@@ -260,7 +260,11 @@ namespace Emberstep
                 if (!hit || !c.Target.CanBeStruck) continue;
                 _collapse.Damage = (Quake ? (AbsorbedWall ? 116 : 96) : 84) + (_command ? 14 : 0) + (!Quake && c.Frozen ? 20 : 0);
                 var result = Land(_collapse, c.Target, c.Target.Body.position + Vector3.up * .65f, Vector3.down);
-                if (result == StrikeResult.Hit) StaggerTarget(c.Target, Quake ? 1.96f : 1.28f);
+                if (result == StrikeResult.Hit)
+                {
+                    if (Quake) StaggerTarget(c.Target,1.96f);
+                    else Soak(c.Target,3.5f);
+                }
                 if (!Quake && result == StrikeResult.Hit && c.Target is Duelist3D soaked)
                     soaked.Shove(transform.forward, 10f);
             }

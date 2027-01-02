@@ -112,6 +112,7 @@ namespace Emberstep
                 Vector3 pos = w.root.position, way = w.route[idx] - pos;
                 way.y = 0f;
                 float dist = way.magnitude, want = w.speed;
+                if (w.body != null && w.body.Impact.Slowed) want *= PlayerController3D.WaterSpeed;
 
                 if (w.waitTimer > 0f) { w.waitTimer -= dt; want = 0f; }
                 else if (dist < 0.2f)

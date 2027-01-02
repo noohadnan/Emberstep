@@ -76,7 +76,7 @@ namespace Emberstep
         void Binding()
         {
             float age=_hero.BindAge, fade=Ease(_hero.BindLeft/.22f);
-            float ice=_hero.Frozen?Ease(age/.23f):0f;
+            float ice=_hero.Frozen?Ease(age/.56f):0f;
             Vector3 foot=_hero.Snared.position;
             if(ice<1)
             {

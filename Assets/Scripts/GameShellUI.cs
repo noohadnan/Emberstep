@@ -253,7 +253,9 @@ namespace Emberstep
             if (foe != null)
             {
                 _foeName.text = foe.Stunned ? foe.Title + "    /    STUNNED"
-                    : hero.Frozen && hero.Snared == foe.transform ? foe.Title + "    /    FROZEN" : foe.Title;
+                    : hero.Frozen && hero.Snared == foe.transform ? foe.Title + "    /    FROZEN"
+                    : foe.Slowed ? foe.Title + "    /    SLOWED" : foe.Title;
+                if (hero.Fire.IsBurning(foe)) _foeName.text += "    /    BURNING";
                 Slide(_foeHealthFill, foe.HealthFraction);
                 Slide(_foeGuardFill, foe.GuardFraction);
                 _foeGuardFill.color = foe.GuardBroken ? Palette.SlashHeavyEdge : Palette.UiAccent;

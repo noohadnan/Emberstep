@@ -57,7 +57,10 @@ namespace Emberstep
 
         internal bool Bound { get; private set; }
 
-        float _stunUntil;
+        float _stunUntil, _slowUntil;
+        internal bool Slowed => Health > 0 && Time.time < _slowUntil;
+        protected override float MovementScale => Slowed ? PlayerController3D.WaterSpeed : 1f;
+        internal void Slow(float seconds) => _slowUntil = Mathf.Max(_slowUntil,Time.time+seconds);
         internal bool Stunned => !Bound && Captured == null && Health > 0f && Time.time < _stunUntil;
 
         // Hits can extend a stagger, but never shorten guard break or steal a cinematic capture.
@@ -325,7 +328,7 @@ namespace Emberstep
         void GoHome()
         {
             Captured = null;
-            _stunUntil = 0f;
+            _slowUntil = _stunUntil = 0f;
             _guardReady = _guardUntil = 0f;
             Restore();
             Bound = false;

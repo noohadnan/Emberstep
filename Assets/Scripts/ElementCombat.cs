@@ -98,6 +98,13 @@ namespace Emberstep
             return pick;
         }
 
+        internal const float WaterSpeed = .45f;
+        static void Soak(IStrikeTarget target, float seconds)
+        {
+            if (target is Duelist3D foe) foe.Slow(seconds);
+            if (target is TownImpact town) town.Slow(seconds);
+        }
+
         internal static void StaggerTarget(IStrikeTarget target, float seconds)
         {
             if (target is Duelist3D foe) foe.Stun(seconds);
@@ -218,8 +225,8 @@ namespace Emberstep
 
         void ReleaseBinding()
         {
-            if (_snare is Duelist3D foe && foe != null) foe.UnbindElement();
-            if (_snare is TownImpact town && town != null) town.Held = false;
+            if (Frozen && _snare is Duelist3D foe && foe != null) foe.UnbindElement();
+            if (Frozen && _snare is TownImpact town && town != null) town.Held = false;
             _snare = null;
             _freezeQueued = Frozen = false;
         }
@@ -227,17 +234,20 @@ namespace Emberstep
         void TickBinding()
         {
             if (_snare == null) return;
-            if (!_snare.CanBeStruck || BindLeft <= 0f || (_snare is Duelist3D foe && !foe.Bound))
+            if (!_snare.CanBeStruck || BindLeft <= 0f || (Frozen && _snare is Duelist3D foe && !foe.Bound))
             {
                 ReleaseBinding();
                 return;
             }
             if (!_freezeQueued || Frozen || BindAge < .14f) return;
+            if (_snare is Duelist3D caught) caught.BindElement();
+            if (_snare is TownImpact captured) captured.Held = true;
             Frozen = true;
             _bindStart = Time.time;
             _bindEnd = Time.time + 1.95f;
             GameLoop.Instance.Notify(CombatMoment.Freeze, Snared.position);
             AudioSynthManager.Instance?.PlayIce();
+            _supportHit.SilentImpact = true;
             _supportHit.Damage = 13;
             Land(_supportHit, _snare, Snared.position + Vector3.up, Vector3.up);
         }
@@ -423,9 +433,8 @@ namespace Emberstep
             if (first is not TownImpact) Guard = Mathf.Min(maxGuard, Guard + 16f);
             _snare = first;
             _bindStart = Time.time;
-            _bindEnd = Time.time + 1.28f;
-            if (first is Duelist3D caught) caught.BindElement();
-            if (first is TownImpact captured) captured.Held = true;
+            _bindEnd = Time.time + 2.5f;
+            Soak(first,2.5f);
             CastTravel = Vector3.Dot(delta,CastForward);
             CastAge = CastLife;
         }
@@ -433,6 +442,7 @@ namespace Emberstep
         StrikeResult HitSupport(IStrikeTarget target, Vector3 point, Vector3 gap)
         {
             _supportHits.Add(target);
+            _supportHit.SilentImpact = CastElement == Element.Lightning;
             _supportHit.Heavy = CastElement == Element.Earth || (CastElement == Element.Fire && _pulse > 0);
             _supportHit.Damage = CastElement switch
             {
