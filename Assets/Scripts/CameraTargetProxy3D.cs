@@ -46,7 +46,7 @@ namespace Emberstep
         float _yaw;
         float _pitch = 11f;
         float _distance = 3.0f;
-        float _battleBlend, _sunfall, _coil;
+        float _battleBlend, _sunfall, _coil, _pairBlend, _lead;
         bool _wasPlaying;
         readonly RaycastHit[] _camHits = new RaycastHit[12];
 
@@ -136,24 +136,31 @@ namespace Emberstep
 
             // Give a locked pair room for the whole arc and the defender's recoil.
             float separation = foe != null ? Vector3.Distance(foe.position, heroTarget.position) : 0f;
-            float roomForCut = foe == null ? 0f : 1.25f + Mathf.Clamp(separation - 2f, 0f, 4f) * 0.14f;
+            _pairBlend = Mathf.Lerp(_pairBlend, foe != null ? 1f : 0f, 1f - Mathf.Exp(-10f * dt));
+            float roomForCut = _pairBlend * (1.25f + Mathf.Clamp(separation - 2f, 0f, 4f) * .14f);
             float targetRadius = Mathf.Lerp(exploreRadius, battleRadius + roomForCut, _battleBlend);
             float targetHeight = Mathf.Lerp(exploreHeight, battleHeight, _battleBlend);
             float targetShoulder = Mathf.Lerp(exploreShoulder, battleShoulder, _battleBlend);
             float targetFov = Mathf.Lerp(exploreFov, battleFov, _battleBlend);
 
             Vector3 focus = heroTarget.position;
+            // Frame the direction of travel without inheriting every footfall or impact.
+            float drift = hero != null && hero.CurrentMove?.Sunfall != true ? hero.LocalStride.x : 0f;
+            _lead = Mathf.Lerp(_lead, Mathf.Clamp(drift * .082f, -.25f, .25f), 1f - Mathf.Exp(-7f * dt));
+            targetShoulder *= 1f - .45f * _pairBlend;
+            targetHeight -= .22f * _pairBlend;
+            targetFov += 4f * _pairBlend;
             if (foe != null)
             {
                 Vector3 to = Vector3.ProjectOnPlane(foe.position - heroTarget.position, Vector3.up);
                 focus += Vector3.ClampMagnitude(to * 0.28f, 1.35f);
-                targetShoulder *= 0.55f;
-                targetHeight -= 0.22f;
-                targetFov += 4f;
-                if (to.magnitude > 1.2f)
+                focus += heroTarget.right * _lead;
+                if (to.magnitude > .65f)
                 {
                     float targetYaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg - lockShoulder - 13f;
-                    _yaw = Mathf.LerpAngle(_yaw, targetYaw, 1f - Mathf.Exp(-lockTurnSpeed * dt));
+                    float speed = lockTurnSpeed + Mathf.Min(Mathf.Abs(drift), 3.2f);
+                    float turn = Mathf.DeltaAngle(_yaw, targetYaw) * (1f - Mathf.Exp(-speed * dt));
+                    _yaw += Mathf.Clamp(turn, -205f * dt, 205f * dt);
                 }
                 _pitch = Mathf.Lerp(_pitch, battlePitch, 1f - Mathf.Exp(-5f * dt));
             }
