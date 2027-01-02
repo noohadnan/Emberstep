@@ -410,7 +410,7 @@ namespace Emberstep
             _action = action; _phase = _hero.Phase; _serial = _hero.ActionSerial;
 
             // Steps follow the ground actually covered
-            Vector3 pace = moving || (_hero is PlayerController3D && _hero.Attacking) ? _hero.LocalStride : Vector3.zero;
+            Vector3 pace = moving || _hero.Attacking ? _hero.LocalStride : Vector3.zero;
             _pace = Vector3.Lerp(_pace, pace, 1f - Mathf.Exp(-dt * 14f));
 
             fade = 0.22f;
@@ -495,7 +495,7 @@ namespace Emberstep
         void Evaluate()
         {
             _clip.Sample(ClipTime(), _pose);
-            if (_clip.Loop || _action == HeroActionState.Heal || (_hero is PlayerController3D && _hero.Attacking)) Steps();
+            if (_clip.Loop || _action == HeroActionState.Heal || _hero.Attacking) Steps();
             if (_clip.Weapons == 0) CarryWeapon();
             if (_key == "gs_thrust" && _phase != StrikePhase.Windup)
             {

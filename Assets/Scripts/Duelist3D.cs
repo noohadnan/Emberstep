@@ -20,7 +20,7 @@ namespace Emberstep
         Vector3 _home, _wish;
         Quaternion _homeRotation;
         bool _awake, _lastOfString, _glinted, _counter;
-        float _guardUntil, _side = 1f;
+        float _guardUntil, _guardReady, _side = 1f;
         int _blocked;
 
         public int Bout { get; private set; }
@@ -80,8 +80,38 @@ namespace Emberstep
             if (Captured != null) { UpdateSecondary(); return; }
             if (Playing && !_awake && Health > 0f && Hero != null && Hero.CanBeStruck && FlatDistance(Hero.transform) < wakeDistance) Wake();
 
-            Vector3 wish = Playing && Free && _awake ? _wish : Vector3.zero;
-            if (Free && _awake) FaceToward(Hero.transform, 9f);
+            Vector3 wish = Vector3.zero;
+            if (Playing && _awake && Hero != null)
+            {
+                if (Free)
+                {
+                    FaceToward(Hero.transform, 9f);
+                    float range = FlatDistance(Hero.transform);
+                    if (Time.time >= _guardReady && Hero.Threatening && range < Hero.Weapon.Length + 1.55f
+                        && Vector3.Dot(transform.forward, Hero.transform.forward) < -.28f)
+                    {
+                        _guardUntil = Time.time + .40f;
+                        _guardReady = Time.time + 1.24f * Haste;
+                    }
+                    wish = Time.time < _guardUntil ? _wish * .42f - transform.forward * .36f : _wish;
+                }
+                else if (Attacking && CurrentMove != null && !CurrentMove.Unblockable)
+                {
+                    // Carry the circling foot into the windup. Plant before the glint and commit to the line.
+                    if (Phase == StrikePhase.Windup && !_glinted)
+                    {
+                        float advance = Mathf.Clamp(FlatDistance(Hero.transform) - Weapon.Length - .72f, -.58f, .92f);
+                        wish = (transform.forward * advance + transform.right * (_side * strafeSpeed * .68f))
+                            * (1f - Mathf.SmoothStep(0f, 1f, PhaseProgress));
+                    }
+                    else if (Phase == StrikePhase.Recover && _lastOfString)
+                    {
+                        float give = Mathf.Clamp01(Weapon.Length + 1.14f - FlatDistance(Hero.transform));
+                        wish = transform.right * (_side * .53f) - transform.forward * give;
+                        FaceToward(Hero.transform, 4.5f);
+                    }
+                }
+            }
             if (Playing) Motor(wish); else _stride = Vector3.zero;
             if (Free) CurrentAction = Time.time < _guardUntil ? HeroActionState.Block : _stride.sqrMagnitude > 0.2f ? HeroActionState.Run : HeroActionState.Idle;
             UpdateSecondary();
@@ -108,6 +138,7 @@ namespace Emberstep
                 }
                 _wish = Vector3.zero;
 
+                while (Time.time < _guardUntil) yield return null;
                 float roll = Random.value;
                 if (_counter) roll = 0.5f + roll * 0.5f;
                 _counter = false;
@@ -126,7 +157,10 @@ namespace Emberstep
             for (float t = 0f; t < seconds; t += Time.deltaTime)
             {
                 float d = FlatDistance(Hero.transform);
-                _wish = transform.right * (_side * strafeSpeed) + transform.forward * Mathf.Clamp((d - 3.4f) * 1.5f, -1.4f, 1.8f);
+                float beat = Mathf.Sin(Mathf.PI * t / seconds);
+                float distance = Weapon.Length + 1.38f + .46f * beat;
+                _wish = transform.right * (_side * strafeSpeed * (.68f + beat * .78f))
+                    + transform.forward * Mathf.Clamp((d - distance) * 1.85f, -1.55f, 2.05f);
                 yield return null;
             }
             _wish = Vector3.zero;
@@ -175,13 +209,12 @@ namespace Emberstep
         protected override Defence Defend(in Strike strike, bool facing)
         {
             if (!_awake || Captured != null) return Defence.None;
-            if (strike.Sunfall) return facing && CurrentAction == HeroActionState.Block ? Defence.Block : Defence.None;
-            return Free && facing && Random.value < 0.86f ? Defence.Block : Defence.None;
+            return facing && CurrentAction == HeroActionState.Block ? Defence.Block : Defence.None;
         }
 
         protected override void OnDefended(Defence how, in Strike strike)
         {
-            _guardUntil = Time.time + 0.42f;
+            _guardUntil = Time.time + .32f;
             if (++_blocked < 4 || Guard - strike.GuardDamage <= 0f) return;
             _blocked = 0;
             _counter = true;
@@ -248,10 +281,10 @@ namespace Emberstep
         void GoHome()
         {
             Captured = null;
+            _guardReady = _guardUntil = 0f;
             Restore();
             _awake = false;
             _wish = Vector3.zero;
-            _guardUntil = 0f;
             WeaponDrawn = false;
             Equip(Order[Bout % Order.Length]);
             Teleport(_home, _homeRotation);
