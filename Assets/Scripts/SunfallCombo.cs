@@ -77,14 +77,14 @@ namespace Emberstep
         bool _bonusHit;
         public int Queued { get; private set; }
         float _bonusClock;
-        const float BonusDuration = .245f;
+        const float BonusDuration = .292f;
         public bool Extra => _bonusClock > 0f;
         public float ExtraTime => Mathf.Clamp01(_bonusClock / BonusDuration);
         public int ExtraCount { get; private set; }
         public bool CanStrike => Active && Age < Chop && ExtraCount + Queued < 3 && _hits + Queued < _sequence.Length;
         public void QueueStrike() { if (CanStrike) Queued++; }
 
-        // The paired motion holds at contact while the player cuts back across the same target.
+        // Wind out of the first pass and cut back through the same shoulder on the return.
         public Vector2 ReturnCut(Vector2 at, int hand)
         {
             if (!Extra) return at;
@@ -121,14 +121,57 @@ namespace Emberstep
             LastHit = -1f;
             Landed = false;
             if (_foe != null) _foe.Launch(this);
+            if (target is TownImpact town) town.Held = true;
         }
 
         public void Release()
         {
             if (_foe != null) _foe.Release(this);
+            else if (_target is TownImpact town && town != null)
+            {
+                town.Body.position = _origin;
+                town.Held = false;
+            }
             else if (_target is TrainingDummy3D dummy && dummy != null) dummy.transform.position = _origin;
             _target = null;
             _foe = null;
+        }
+
+        // Cross the target line on each contact frame. Leave room for the two body capsules
+        // while the leading edge cuts through the centre. Reverse the exit for each queued pass.
+        Vector3 PassStep()
+        {
+            float along = -1f;
+            for (int i=0; i<_sequence.Length; i++)
+            {
+                var beat = _sequence[i];
+                float width = _sequence == Flurry ? .087f : _sequence == Cleave ? .177f : .132f;
+                float through = Ease(beat.Time-width, beat.Time+width);
+                along += (i%2 == 0 ? 2f : -2f) * through;
+            }
+            if (Extra && ExtraTime <= .5f)
+            {
+                float exit = _hits % 2 == 1 ? 1f : -1f;
+                along = -exit * Mathf.Sin(ExtraTime * 2f * Mathf.PI);
+            }
+            if (ExtraCount % 2 != 0) along = -along;
+            float lane = _sequence == Flurry ? 1.02f : _sequence == Spear ? 1.46f : 1.24f;
+            float distance = _sequence == Cleave ? 2.7f : _sequence == Flurry ? 1.82f : 2.52f;
+            float pivot = Mathf.Sin((Age-Cross)*4.1f) * .41f;
+            Vector3 right = Vector3.Cross(Vector3.up, Direction);
+            Vector3 travel = (Direction + right*pivot).normalized;
+            Vector3 shoulder = Vector3.Cross(Vector3.up,travel);
+            Vector3 offset = travel*(distance*along) + shoulder*lane;
+            float lift = Mathf.InverseLerp(Chase, Cross, Age);
+            float descend = Ease(Chop+.085f, Finish);
+            float height = _sequence == Cleave ? .76f : _sequence == Flurry ? .21f : .48f;
+            float apex = Victim.position.y + .16f + height*along*along;
+            Vector3 at = Vector3.Lerp(_start, Victim.position+offset, Follow);
+            at.y = Mathf.Lerp(_start.y,apex,lift*(2f-lift));
+            at.y = Mathf.Lerp(at.y,_ground,descend);
+            Vector3 facing = Vector3.ProjectOnPlane(Victim.position-at, Vector3.up);
+            if (facing.sqrMagnitude > .001f) _hero.transform.forward = facing.normalized;
+            return at - _hero.transform.position;
         }
 
         // First the target rises alone. The hero pushes off later and catches up at the apex.
@@ -140,7 +183,7 @@ namespace Emberstep
                 _bonusClock += Time.deltaTime;
                 if (beforeCut < .5f && ExtraTime > .5f) _bonusClock = BonusDuration * .5f;
                 if (ExtraTime >= 1f) _bonusClock = 0f;
-                return Vector3.zero;
+                if (Extra && ExtraTime <= .5f) return PassStep();
             }
             float before = Age;
             Age += Time.deltaTime;
@@ -185,41 +228,7 @@ namespace Emberstep
                 }
             }
 
-            float jump = Mathf.InverseLerp(Chase, 0.78f, Age);
-            float y = Mathf.Lerp(_start.y, _ground, Mathf.Clamp01(Age / Chase));
-            float orbit = 0f, heightGain = 0f, spacing;
-            if (_sequence == Draw)
-            {
-                // Break past the far shoulder, hang on the silhouette, then cut back across.
-                orbit = 166f * (Ease(.62f, .81f) - Ease(1.03f, 1.23f));
-                heightGain = -.36f + .63f * Ease(.63f, .84f) - .40f * Ease(.98f, 1.12f) + .65f * Ease(1.13f, 1.37f);
-                spacing = 2.05f - .65f * Accent - .6f * Ease(1.40f, 1.77f);
-            }
-            else if (_sequence == Flurry)
-            {
-                orbit = -360f * Ease(.57f, 1.41f);
-                heightGain = -.24f + .54f * Ease(.7f, 1.32f);
-                spacing = 1.27f - .21f * Accent;
-            }
-            else if (_sequence == Cleave)
-            {
-                heightGain = 1.17f * Mathf.Sin(Mathf.PI * Ease(.72f, 1.46f));
-                spacing = 2.4f - .34f * Accent - .82f * Ease(Chop, Crash);
-            }
-            else
-            {
-                orbit = -53f * Ease(.55f, .90f) + 83f * Ease(.98f, 1.33f) - 30f * Ease(1.4f, Crash);
-                heightGain = -.25f + .89f * Ease(1.16f, 1.42f);
-                spacing = 1.84f + .69f * (Ease(.7f, .96f) - Ease(1.02f, 1.12f)) - .42f * Ease(Chop, Crash);
-            }
-            float fall = .26f * Descent * Descent + .74f * Landing * Landing;
-            y += (4.67f + heightGain) * jump * (2f - jump) * (1f - fall);
-            Vector3 forward = Quaternion.AngleAxis(orbit, Vector3.up) * Direction;
-            Vector3 destination = Victim.position - forward * spacing;
-            Vector3 at = Vector3.Lerp(_start, destination, Follow);
-            at.y = y;
-            _hero.transform.forward = Vector3.Slerp(_hero.transform.forward, forward, Follow);
-            return at - _hero.transform.position;
+            return PassStep();
         }
 
         // Check the posed edge after hand IK. The crossing finish counts once even if both blades connect.
@@ -233,6 +242,9 @@ namespace Emberstep
                     (!_hero.Weapon.Dual || !Touches(_hero.OffhandPivot, out contact))) return;
                 Vector3 direction = _hero.transform.right * (ExtraCount % 2 == 0 ? 1f : -1f) - Vector3.up * .58f;
                 _hero.Land(ReturnStrike, _target, contact, direction);
+                Contact = contact;
+                LastHit = Age;
+                LastCut = new Cut(Age, ExtraCount % 2 == 0 ? -33f : -147f, .08f, _hero.Weapon.Dual ? 2 : 0);
                 FeelAndVfxManager.Instance?.BladeImpact(contact, direction, false, false);
                 return;
             }

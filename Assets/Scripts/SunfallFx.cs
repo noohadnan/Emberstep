@@ -58,7 +58,7 @@ namespace Emberstep
             _hero = hero;
             _move = hero.CurrentMove;
             _floor = hero.transform.position.y;
-            _path = 0;
+            _path = _passCount = 0;
             _time = 0f;
             _hitTime = _released = -1f;
         }
@@ -125,6 +125,7 @@ namespace Emberstep
             if (paired && !_hero.Combo.Landed)
             {
                 Ascent(_hero.Combo);
+                DashTrail(center);
                 CutFlash(_hero.Combo);
             }
             if (flying && !paired && _path < _flight.Length && (_path == 0 || Vector3.Distance(_flight[_path-1], center) > 0.065f))
@@ -212,6 +213,29 @@ namespace Emberstep
                 Vector3 width = Vector3.Cross(_camera, sword.up).normalized + Vector3.up * 0.55f;
                 Pair(i == 0, p, width * ((j == 0 ? 0.27f : 0.15f) * bell * weight),
                     u * 5f, weight * (0.6f + bell), j * 4f);
+            }
+        }
+
+        readonly Vector3[] _pass = new Vector3[28];
+        readonly float[] _stamp = new float[28];
+        int _passCount;
+
+        // Short flame ribbons follow the actual controller path, including reversals and wall stops.
+        void DashTrail(Vector3 center)
+        {
+            int slot = _passCount++ % _pass.Length;
+            _pass[slot] = center;
+            _stamp[slot] = Time.time;
+            int count = Mathf.Min(_passCount,_pass.Length);
+            for(int side=-1;side<=1;side+=2)
+            for(int j=0;j<count;j++)
+            {
+                int i = (slot+_pass.Length-j)%_pass.Length;
+                float life = (Time.time-_stamp[i])/.16f;
+                if (life>=1f) break;
+                float fade = Mathf.Sin(life*Mathf.PI);
+                Vector3 across = Vector3.up + _right*(side*.46f);
+                Pair(j==0,_pass[i]+across*(side*.21f),across*(fade*.21f),life*7f,fade*.81f,side);
             }
         }
 

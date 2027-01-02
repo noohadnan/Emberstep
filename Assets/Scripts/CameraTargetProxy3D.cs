@@ -201,18 +201,18 @@ namespace Emberstep
                 var combo = hero.Combo;
                 Vector3 other = combo.Victim.position;
                 float w = combo.Framing;
-                Vector3 middle = Vector3.Lerp(heroTarget.position, other, 0.52f + 0.27f * combo.Descent);
+                Vector3 middle = Vector3.Lerp(heroTarget.position, other, 0.78f + 0.10f * combo.Descent);
                 focus = Vector3.Lerp(focus, middle, w);
                 float heading = Mathf.Atan2(combo.Direction.x, combo.Direction.z) * Mathf.Rad2Deg;
-                yaw = Mathf.LerpAngle(yaw, heading - 54f - 50f * combo.Follow + 29f * combo.Descent + combo.Bank * 1.7f, w);
+                yaw = Mathf.LerpAngle(yaw, heading - 51f - 20f * combo.Follow + 17f * combo.Descent + combo.Bank * .64f, w);
                 pitch = Mathf.Lerp(pitch, -5f + 10f * combo.Follow + 20f * combo.Descent, w);
                 float split = Mathf.Abs(other.y - heroTarget.position.y);
-                targetRadius = Mathf.Lerp(targetRadius, (hero.Weapon == Armory.Greatsword ? 3.32f : 2.92f) + split * 0.72f + combo.Descent * 2.15f, w);
+                targetRadius = Mathf.Lerp(targetRadius, (hero.Weapon == Armory.Greatsword ? 5.45f : 4.92f) + split * 0.72f + combo.Descent * 2.15f, w);
                 targetHeight = Mathf.Lerp(targetHeight, 1.03f, w);
                 targetShoulder *= 1f - w;
                 float close = combo.Follow * (1f - combo.Descent);
                 bank = combo.Bank * close * w;
-                targetFov += w * (6f + 4f * combo.Descent - close * (11f + 4f * combo.Accent));
+                targetFov += w * (6f + 4f * combo.Descent - close * (8f + 3f * combo.Accent));
             }
             if (hero != null && hero.Channeling)
             {
@@ -279,7 +279,8 @@ namespace Emberstep
                 var col = _camHits[i].collider;
                 if (col == null) continue;
                 var tr = col.transform;
-                if (tr.IsChildOf(heroTarget) || tr.GetComponentInParent<Fighter>() != null || tr.GetComponentInParent<Townsfolk>() != null) continue;
+                if (tr.IsChildOf(heroTarget) || tr.GetComponentInParent<Fighter>() != null || tr.GetComponentInParent<Townsfolk>() != null
+                    || tr.GetComponentInParent<TrainingDummy3D>() != null) continue;
                 if (_camHits[i].distance < closest) closest = _camHits[i].distance;
             }
             want = Mathf.Min(want, Mathf.Max(1.05f, closest - 0.14f));
