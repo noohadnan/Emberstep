@@ -21,12 +21,10 @@ It is a combat sandbox, not a finished game: there is one opponent, one training
 There is no download yet, so you run it from the Unity Editor.
 
 1. Install [Unity Hub](https://docs.unity3d.com/hub/manual/InstallHub.html) and Unity **6000.7.1f1**.
-2. Clone the repository and switch to the combat branch. If you already have a clone, run `git fetch origin` and `git switch combat-flow` in that folder.
+2. Clone the combat branch from the [Emberstep fork](https://github.com/AliAlya/Emberstep). If you already have a clone of this fork, run `git fetch origin` and `git switch combat-flow` there.
 
    ```bash
-   git clone https://github.com/noohadnan/Emberstep.git
-   cd Emberstep
-   git switch combat-flow
+   git clone --branch combat-flow https://github.com/AliAlya/Emberstep.git
    ```
 
 3. In Unity Hub, choose **Add project from disk** and pick the `Emberstep` folder. The first import takes a while.

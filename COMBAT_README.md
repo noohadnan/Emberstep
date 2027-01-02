@@ -27,11 +27,18 @@ git diff --cached
 git commit -m "Align Sunfall damage with the visible fire edge"
 ```
 
-For this branch, check that `git branch --show-current` says `combat-flow` and `git remote get-url origin` points to `noohadnan/Emberstep`. Contributors with write access can publish just this branch with `git push --set-upstream origin combat-flow`. For other contributions, follow [CONTRIBUTING.md](CONTRIBUTING.md#make-a-change).
+Run `git branch --show-current` and `git remote -v` before pushing. Publish `combat-flow` to [AliAlya/Emberstep](https://github.com/AliAlya/Emberstep). Use the command that matches your clone.
+
+| Remote pointing to the fork | Command |
+|---|---|
+| `fork` when `origin` still points to `noohadnan/Emberstep` | `git push -u fork combat-flow` |
+| `origin` after cloning the fork from the README | `git push -u origin combat-flow` |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md#make-a-change) for the checks before submitting a pull request.
 
 ## Commit and file map
 
-Read top to bottom. Bare C# filenames are under `Assets/Scripts/`. Other paths start at the repository root. A `+ .meta` suffix includes the adjacent Unity metadata file in that commit. This guide update covers `README.md`, `COMBAT_README.md` and the code map in `AGENTS.md`.
+Read top to bottom. Bare C# filenames are under `Assets/Scripts/`. Other paths start at the repository root. A `+ .meta` suffix includes the adjacent Unity metadata file in that commit. The fork instructions in this update change `README.md` and `COMBAT_README.md`.
 
 ### Weapons, input and contact
 
@@ -98,6 +105,7 @@ Read top to bottom. Bare C# filenames are under `Assets/Scripts/`. Other paths s
 |---|---|---|
 | `7dbd6a0` | Document combat controls, verification and the files in each branch commit | `COMBAT_README.md`, `README.md` |
 | `41a0e4d` | Use the shared palette for combat prompts and town health | `GameShellUI.cs`, `Palette.cs` |
+| `50bdf31` | Match the combat guide to the project layout and branch workflow | `AGENTS.md`, `COMBAT_README.md`, `README.md` |
 
 ## Where to tune
 
