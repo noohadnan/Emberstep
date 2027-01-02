@@ -2,14 +2,17 @@ using UnityEngine;
 
 namespace Emberstep
 {
-    /// <summary>Build stereo one-shots for stone fractures, gravel, surf and spray once at startup.</summary>
+    /// <summary>Build stereo one-shots for stone, water and lightning once at startup.</summary>
     internal sealed class ElementAudio
     {
         internal enum Cue { Wall, Split, Fall, Collision, Lash, Swell, Break, Ice, Charge, Arc, Bolt, Thunder }
         const int Rate = 32000;
         readonly AudioClip[] _clips = new AudioClip[(int)Cue.Thunder+1];
-        readonly AudioSource[] _voices = new AudioSource[9];
-        int _voice;
+        readonly AudioSource[] _voices = new AudioSource[ShortVoices + 2];
+        // Keep the two long thunder tails out of the short-effect rotation.
+        const int ShortVoices = 9;
+        int _voice, _thunder;
+        internal bool ThunderPlaying => _voices[ShortVoices].isPlaying || _voices[ShortVoices + 1].isPlaying;
 
         public ElementAudio(GameObject owner)
         {
@@ -23,17 +26,28 @@ namespace Emberstep
             for (int k=0;k<_clips.Length;k++) _clips[k] = Render((Cue)k);
         }
 
-        public void Play(Cue cue, float gain)
+        public void Play(Cue cue, float gain, float pitch = 1f)
         {
-            var source = _voices[_voice++ % _voices.Length];
+            AudioSource source;
+            if (cue == Cue.Thunder)
+            {
+                source = _voices[ShortVoices + _thunder];
+                _thunder = 1 - _thunder;
+                _voices[ShortVoices + _thunder].volume *= .36f;
+            }
+            else source = _voices[_voice++ % ShortVoices];
             source.clip = _clips[(int)cue];
             source.volume = gain;
-            source.pitch = cue == Cue.Bolt || cue == Cue.Arc ? 1f + .045f * (_voice % 5 - 2) : 1f;
+            source.pitch = pitch * (cue == Cue.Bolt || cue == Cue.Arc ? 1f + .055f * (_voice % 5 - 2) : 1f);
             source.panStereo = cue == Cue.Bolt ? (_voice%2 == 0 ? .26f : -.26f) : 0f;
             source.Play();
         }
 
-        public void Stop() { foreach (var source in _voices) source.Stop(); }
+        public void Stop()
+        {
+            foreach (var source in _voices) source.Stop();
+            _voice = _thunder = 0;
+        }
         public void Pause(bool paused)
         {
             foreach (var source in _voices)

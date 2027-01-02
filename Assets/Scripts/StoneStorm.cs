@@ -115,59 +115,74 @@ namespace Emberstep
         {
             bool charge=cue==Cue.Charge, pulse=cue==Cue.Arc;
             bool final=cue==Cue.Thunder;
-            if (!charge && !pulse)
+            if (charge || pulse)
             {
-                // Closely spaced return strokes, followed by low rolls arriving from different distances.
-                for(int j=0;j<5;j++)
+                // One swell of air into the dash. Keep the middle E beats below the initial clap.
+                Band(0,.001f,.17f,88,1.4f,charge?1.32f:.62f);
+                Band(.006f,.002f,.108f,195,.91f,.87f);
+                Band(.014f,.003f,.079f,646,.86f,.71f,-.34f);
+                Band(.019f,.004f,.06f,1250,1.1f,.46f,.35f);
+                Band(.027f,.003f,.042f,3110,1.2f,.29f,.45f);
+                if (charge)
                 {
-                    float at=j*.009f+(.006f*Random01());
-                    float pan=(Random01()-.5f)*1.37f;
-                    Band(at,.00012f,.026f,3400,1.36f,.91f,pan);
-                    Band(at,.00009f,.036f,1290,.72f,.79f,pan);
-                    Band(at,.00044f,.064f,341,1.2f,.71f,pan*.68f);
-                }
-                Band(.019f,.002f,.19f,112,1.2f,1.43f);
-                Band(.096f,.002f,final?.71f:.23f,46,2,1.12f);
-                for(int k=0;k<(final?26:8);k++)
-                {
-                    float u=k/(final?26f:8f);
-                    float lag=.066f+u*(final?1.92f:.53f)+Random01()*.034f;
-                    float width=.6f+Random01();
-                    float roll=(1-u*.82f)*(.46f+Random01()*.42f);
-                    Band(lag,.009f+u*.07f,.135f+u*.21f,76*width,.86f,roll);
-                    Band(lag,.005f+u*.06f,.099f+u*.16f,241*width,.73f,roll*.49f,Random01()-.5f);
-                }
-            }
-            // Electrical leaders with irregular gaps and a rising, tearing edge.
-            int arcs=pulse?29:charge?25:48;
-            for(int j=0;j<arcs;j++)
-            {
-                float u=Random01();
-                float start=u*(pulse?.34f:charge?.15f:.24f);
-                float pan=(Random01()-.5f)*1.46f;
-                float amp=(charge?.18f+u*.84f:1-u*.83f);
-                float hz=(charge?1300+u*3760:3300-u*2240)*(.73f+Random01()*.51f);
-                Band(start,.00009f,.0049f,hz,4.7f,amp*.86f,pan);
-                Band(start+.001f,.00009f,.0027f,hz*1.95f,1.25f,amp*.66f,-pan);
-                Band(start,.00013f,.012f,hz*.31f,1.7f,amp*.42f,pan*.57f);
-            }
-            if(pulse||charge)
-            {
-                // Clusters of short-lived arcs between each larger electrical snap.
-                int count=pulse?7:3;
-                for(int k=0;k<count;k++)
-                {
-                    float start=k*.052f+.008f*Random01();
-                    for(int j=0;j<9;j++)
+                    for(int i=0,j=_samples.Length-2;i<j;i+=2,j-=2)
                     {
-                        float pitch=560+2270*Random01();
-                        float at=start+j*.0031f;
-                        Band(at,.00009f,.0044f,pitch,6.2f,.37f,Random01()-.5f);
-                        Band(at,.00012f,.0038f,pitch*2.17f,3.5f,.24f);
+                        (_samples[i],_samples[j])=(_samples[j],_samples[i]);
+                        (_samples[i+1],_samples[j+1])=(_samples[j+1],_samples[i+1]);
                     }
                 }
-                Band(0,.004f,.105f,209,1.8f,.44f);
-                Band(.009f,.002f,.12f,83,2.2f,.77f);
+                return;
+            }
+
+            // Keep the leading edge short and centred. The much heavier boom arrives behind it.
+            Band(0,.00012f,.016f,3350,.86f,.95f);
+            Band(.007f,.0002f,.027f,2650,1.2f,.59f,-.64f);
+            Band(.032f,.0001f,.026f,1850,.93f,.68f,.61f);
+            Band(.036f,.0003f,.069f,548,1.35f,.67f,.32f);
+            Band(.001f,.00013f,.041f,1150,.74f,.94f);
+            Band(.004f,.00032f,.076f,382,.92f,1.08f);
+            Band(.019f,.001f,.12f,155,1.5f,.9f);
+            Band(.081f,.002f,.24f,83,1.36f,1.4f);
+            Band(.085f,.015f,final?.59f:.27f,48,1.35f,.93f);
+            // Separate rolls lose treble with distance. Leave dips between the larger reflections.
+            int rolls=final?26:8;
+            for(int k=0;k<rolls;k++)
+            {
+                float u=k/(float)rolls;
+                float lag=.097f+u*u*(final?3.26f:.61f)+Random01()*.071f;
+                float width=.62f+Random01();
+                float roll=(1-u*.67f)*(.23f+Random01()*.35f);
+                Band(lag,.01f+u*.07f,.14f+u*.28f,76*width,1.22f,roll);
+                Band(lag,.007f+u*.06f,.09f+u*.17f,216*width,1.08f,roll*.44f,Random01()-.5f);
+            }
+            Reflect(.102f,.89f,.61f,1860,-.53f);
+            Reflect(.19f,.76f,.45f,920,.56f);
+            Reflect(.418f,.69f,.43f,365,-.22f);
+            if (final)
+            {
+                Reflect(.83f,.83f,.62f,425,.33f);
+                Reflect(1.31f,.69f,.38f,226,-.46f);
+                Reflect(2.43f,.62f,.24f,148,.21f);
+            }
+        }
+
+        // Replay the first part of the clap at a lower pitch, low-passed and spread across the valley.
+        void Reflect(float delay,float pitch,float gain,float cutoff,float pan)
+        {
+            int start=(int)(delay*_rate);
+            float blend=1f-(float)Exp(-6.2831853f*cutoff/_rate);
+            float filtered=0;
+            int length=Min(_samples.Length/2-start,(int)(_rate*.91f));
+            for (int i=0;i<length;i++)
+            {
+                float pos=i*pitch;
+                int index=(int)pos*2;
+                float first=(_samples[index]+_samples[index+1])*.5f;
+                float next=(_samples[index+2]+_samples[index+3])*.5f;
+                filtered+=blend*(first+(next-first)*(pos-(int)pos)-filtered);
+                float level=filtered*gain*Min(1f, (length-i)/(.27f*_rate));
+                _samples[2*(i+start)]+=level*(1-pan);
+                _samples[2*(i+start)+1]+=level*(1+pan);
             }
         }
 
@@ -176,13 +191,20 @@ namespace Emberstep
             float seconds = cue switch
             {
                 Cue.Split => 1.64f, Cue.Fall => .42f, Cue.Wall => 1.1f, Cue.Collision => 2.52f,
-                Cue.Arc => .45f, Cue.Charge => .19f, Cue.Thunder => 3.12f, _ => 1.06f
+                Cue.Arc => .56f, Cue.Charge => .19f, Cue.Thunder => 4.46f, _ => 1.35f
             };
             var mix=new StoneStorm(rate,seconds,413+(int)cue);
             if(cue>=Cue.Charge) mix.Storm(cue); else mix.Stone(cue);
             var data=mix._samples;
             for(int i=0;i<data.Length;i++)
             {
+                if (cue>=Cue.Charge)
+                {
+                    float tail=Min(rate*.95f,data.Length*.21f);
+                    float envelope=Min(1f,Min(i/18f,(data.Length-i)/tail));
+                    data[i]=envelope*.91f*(float)Tanh(.53f*data[i]);
+                    continue;
+                }
                 float reflection=i>rate*.241f ? data[i-6743]*.18f+data[i-4796]*.12f : 0;
                 float fade=Min(1f,Min(i/36f,(data.Length-i)/Min(rate*.31f,data.Length*.16f)));
                 data[i]=fade*(float)Tanh(.84f*data[i]+reflection);

@@ -299,7 +299,7 @@ namespace Emberstep
             {
                 if (_pulse >= 5 || CastAge < .06f + _pulse * .45f) return;
                 _pulse++;
-                AudioSynthManager.Instance?.PlayTerrain(ElementAudio.Cue.Arc, .62f);
+                AudioSynthManager.Instance?.PlayLightning(_pulse, false);
                 _supportHits.Clear();
                 CastOrigin = transform.position;
             }
@@ -460,8 +460,7 @@ namespace Emberstep
             if (Phase == StrikePhase.Windup)
             {
                 Phase = StrikePhase.Swing;
-                AudioSynthManager.Instance?.PlayTerrain(Flashes == 8 ? ElementAudio.Cue.Thunder : ElementAudio.Cue.Bolt,
-                    Flashes == 8 ? .95f : Flashes == 1 ? .80f : .54f);
+                AudioSynthManager.Instance?.PlayLightning(Flashes, true);
             }
             Invulnerable = true;
             PhaseProgress = Mathf.Clamp01(elapsed / duration);

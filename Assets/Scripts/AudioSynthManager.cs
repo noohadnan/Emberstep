@@ -135,6 +135,23 @@ namespace Emberstep
         }
 
         internal void PlayTerrain(ElementAudio.Cue cue, float gain = 1f) => _elements.Play(cue, SfxVolume * gain);
+        internal void PlayLightning(int beat, bool dash)
+        {
+            // Discharge cracks on release and rolls out on its last pulse. Stormstep gets
+            // a full thunderclap even if the player only presses R once.
+            if (dash)
+            {
+                if (beat == 8) _elements.Play(ElementAudio.Cue.Thunder, SfxVolume * .86f, .84f);
+                else if (beat == 1) _elements.Play(ElementAudio.Cue.Thunder, SfxVolume * .78f);
+                else if (beat == 4 || beat == 6) _elements.Play(ElementAudio.Cue.Bolt, SfxVolume * .36f, 1.12f);
+                else _elements.Play(ElementAudio.Cue.Arc, SfxVolume * .47f, 1.48f - beat * .055f);
+            }
+            else if (beat == 1) _elements.Play(ElementAudio.Cue.Bolt, SfxVolume * .71f, .94f);
+            else if (beat == 5 && !_elements.ThunderPlaying)
+                _elements.Play(ElementAudio.Cue.Thunder, SfxVolume * .65f, 1.08f);
+            else _elements.Play(ElementAudio.Cue.Arc, SfxVolume * .39f);
+        }
+
         internal void PlayIce() => PlayTerrain(ElementAudio.Cue.Ice, .72f);
 
         public void PlayDrawRing() => PlayClip(_glintClip, .48f, .72f, .83f);
