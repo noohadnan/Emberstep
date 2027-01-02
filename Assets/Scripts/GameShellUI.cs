@@ -35,8 +35,8 @@ namespace Emberstep
         Image _healthFill, _guardFill, _emberFill, _foeHealthFill, _foeGuardFill;
         TextMeshProUGUI _nature, _support, _strikeHint;
         static readonly string[] Elements = { "FIRE", "WATER", "EARTH", "LIGHTNING" };
-        static readonly string[] Supports = { "FIREFRONT", "BREAKER", "RAMPART", "DISCHARGE" };
-        static readonly string[] Ultimates = { "SUNFALL", "TIDEFALL", "FAULTLINE", "STORMSTEP" };
+        static readonly string[] Supports = { "PYRE COIL", "RIPTIDE", "RAMPART", "DISCHARGE" };
+        static readonly string[] Ultimates = { "SUNFALL", "ICE BLOOM", "RIFT CRUSH", "STORMSTEP" };
         static readonly Color[] Accents = { new Color(1f,.61f,.27f), new Color(.39f,.91f,1f),
             new Color(.95f,.79f,.51f), new Color(.69f,.81f,1f) };
         TextMeshProUGUI _vault, _legend, _flaskText, _artText, _foeName, _callout;
@@ -127,7 +127,7 @@ namespace Emberstep
             Transform mark = live ? hero.LockTarget : null;
             if (_lockMark != null)
             {
-                _lockMark.enabled = mark != null && hero.CurrentMove?.Sunfall != true;
+                _lockMark.enabled = mark != null && !hero.Channeling && hero.CurrentMove?.Sunfall != true;
                 var cam = Camera.main;
                 if (mark != null && cam != null)
                 {
@@ -135,10 +135,10 @@ namespace Emberstep
                     _lockMark.transform.rotation = cam.transform.rotation * Quaternion.Euler(0f, 0f, 45f);
                 }
             }
-            if (_strikeHint != null) _strikeHint.gameObject.SetActive(live && (hero.CurrentMove?.Sunfall == true || hero.Flashing || hero.CanChain));
+            if (_strikeHint != null) _strikeHint.gameObject.SetActive(live && (hero.PromptDrop || hero.CurrentMove?.Sunfall == true || hero.Flashing || hero.CanChain));
             if (!live) return;
 
-            bool cinematic = hero.CurrentMove?.Sunfall == true;
+            bool cinematic = hero.Channeling || hero.CurrentMove?.Sunfall == true;
             _hudVisibility.alpha = Mathf.MoveTowards(_hudVisibility.alpha, cinematic ? 0f : 1f, Time.unscaledDeltaTime * 6f);
             _hudVisibility.blocksRaycasts = _hudVisibility.alpha > 0.5f;
             Slide(_healthFill, hero.HealthFraction);
@@ -151,16 +151,17 @@ namespace Emberstep
             Color accent = Accents[element];
             _nature.text = "V   " + Elements[element];
             _nature.color = accent;
-            _support.text = hero.WallRaised ? "E   PUSH WALL" : "E   " + Supports[element] +
+            _support.text = hero.WallRaised ? "E   PUSH WALL" : hero.CanFreeze ? $"E   FREEZE   {hero.BindLeft:F1}s" : "E   " + Supports[element] +
                 (hero.SupportWait > 0f ? $"   {Mathf.CeilToInt(hero.SupportWait)}s" : "");
-            _support.color = hero.WallRaised ? Accents[2] : hero.SupportWait > 0f ? Palette.UiTextSecondary : accent;
-            _vault.text = "R   " + Ultimates[element] + (hero.CanChain || hero.Flashing ? $"   {hero.Flashes}/8"
+            _support.color = hero.WallRaised ? Accents[2] : hero.CanFreeze ? accent : hero.SupportWait > 0f ? Palette.UiTextSecondary : accent;
+            _vault.text = "R   " + (hero.Nature == Element.Fire && hero.Kindled != null ? "SUNFALL +" : Ultimates[element]) + (hero.CanChain || hero.Flashing ? $"   {hero.Flashes}/8"
                 : hero.VaultWait > 0f ? $"   {Mathf.CeilToInt(hero.VaultWait)}s" : "");
             _vault.color = hero.VaultWait > 0f && !hero.CanChain ? Palette.UiTextSecondary : accent;
             if (_strikeHint.gameObject.activeSelf)
             {
                 _strikeHint.color = accent;
-                _strikeHint.text = hero.Flashing ? $"STORMSTEP    {hero.Flashes}/8     /     LMB OR J   CUT"
+                _strikeHint.text = hero.PromptDrop ? (hero.Quake ? "R  /  ATTACK     CRUSH" : "R  /  ATTACK     SHATTER")
+                    : hero.Flashing ? $"STORMSTEP    {hero.Flashes}/8     /     LMB OR J   CUT"
                     : hero.CanChain ? $"R   DASH AGAIN    {hero.Flashes}/8     /     {hero.ChainTime:F1}s"
                     : hero.Combo.CanStrike || (cinematic && !hero.Combo.Active && hero.Phase != StrikePhase.Recover)
                         ? "LMB OR J    /    FOLLOW-UP CUT"

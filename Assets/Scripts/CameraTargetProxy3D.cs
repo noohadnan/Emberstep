@@ -214,6 +214,26 @@ namespace Emberstep
                 bank = combo.Bank * close * w;
                 targetFov += w * (6f + 4f * combo.Descent - close * (11f + 4f * combo.Accent));
             }
+            if (hero != null && hero.Channeling)
+            {
+                casting = true;
+                float w = Mathf.SmoothStep(0f, 1f, hero.RitualAge / .51f) *
+                    (1f - Mathf.SmoothStep(0f, 1f, (hero.ImpactAge - .12f) / (hero.Quake ? 1.15f : .68f)));
+                float rise = hero.Lift, fall = Mathf.Sqrt(hero.Drop);
+                Vector3 axis = hero.Epicenter - hero.Anchor;
+                float heading = Mathf.Atan2(axis.x, axis.z) * Mathf.Rad2Deg;
+                Vector3 middle = Vector3.Lerp(heroTarget.position, hero.Epicenter + Vector3.up * hero.Altitude, .58f + fall * .15f);
+                focus = Vector3.Lerp(focus, middle, w);
+                float orbitAngle = hero.Quake ? -49f - 23f * rise : 32f + 61f * rise;
+                yaw = Mathf.LerpAngle(yaw, heading + orbitAngle, w);
+                pitch = Mathf.Lerp(pitch, (hero.Quake ? 12f - rise * 20f : 6f) + 26f * fall, w);
+                targetRadius = Mathf.Lerp(targetRadius, 4.14f + axis.magnitude * .49f +
+                    (hero.Quake ? 3.26f : 1.35f) * rise - .48f * fall, w);
+                targetHeight = Mathf.Lerp(targetHeight, 1.07f + .32f * rise * (1f - fall), w);
+                targetShoulder *= 1f - w;
+                targetFov += w * (5f * fall + 3f * rise);
+                bank = w * rise * (1f - fall) * (hero.Quake ? -3f : 5f);
+            }
             Quaternion yawRot = Quaternion.Euler(0f, yaw, 0f);
             Vector3 right = yawRot * Vector3.right;
             Vector3 desiredPos = focus + Vector3.up * targetHeight + right * targetShoulder;
