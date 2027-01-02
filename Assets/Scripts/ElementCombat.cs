@@ -26,12 +26,23 @@ namespace Emberstep
         internal Vector3 FlashEnd { get; private set; }
         internal float FlashCharge => Flashes == 1 ? .19f : .075f;
         internal bool Energized => CastElement == Element.Lightning && CastAge < 2.1f;
-        internal Vector3 ImpactCenter { get; private set; }
-        internal float ImpactAge => Time.time - _impactStart;
-        internal Element ImpactElement { get; private set; }
+        internal float ConvergeTime => .21f + _castLimit / 17f;
+        internal Vector3 Convergence => CastOrigin + CastForward * _castLimit;
+        internal Transform Snared => _snare?.Body;
+        internal bool CanFreeze => _snare != null && !Frozen && Nature == Element.Water;
+        internal bool Frozen { get; private set; }
+        internal float BindAge => Time.time - _bindStart;
+        internal float BindLeft => _bindEnd - Time.time;
+        IStrikeTarget _snare;
+        float _bindStart, _bindEnd;
+        bool _freezeQueued;
+        IStrikeTarget _kindled;
+        float _kindledUntil;
+        internal Transform Kindled => _kindled != null && Time.time < _kindledUntil && _kindled.CanBeStruck
+            ? _kindled.Body : null;
 
         float _wallDistance, _supportReady, _castLimit, _chainDeadline, _flashDistance, _flashCovered;
-        float _flashStart = -99f, _impactStart = -99f;
+        float _flashStart = -99f;
         int _pulse;
         bool _extra, _repeat;
         Vector3 _rushDirection;
@@ -43,11 +54,14 @@ namespace Emberstep
 
         void ClearElements()
         {
+            ReleaseBinding();
+            ClearRitual();
+            _kindled = null;
             if (_wall != null) _wall.enabled = false;
             if (Flashing) EndAction();
             CastAge = 99f;
             _supportReady = _chainDeadline = 0f;
-            _flashStart = _impactStart = -99f;
+            _flashStart = -99f;
             Flashes = 0;
             Pushing = _repeat = _extra = false;
             _supportHits.Clear();
@@ -56,7 +70,7 @@ namespace Emberstep
 
         void CycleElement()
         {
-            if (!Playing || CurrentMove?.Sunfall == true || Flashing || Health <= 0f) return;
+            if (!Playing || Channeling || CurrentMove?.Sunfall == true || Flashing || Health <= 0f) return;
             Nature = (Element)(((int)Nature + 1) % 4);
             _chainDeadline = 0f;
             _repeat = false;
@@ -90,8 +104,39 @@ namespace Emberstep
             return OpenDistance(from, path.normalized, path.magnitude) + .08f >= path.magnitude;
         }
 
+        void ReleaseBinding()
+        {
+            if (_snare is Duelist3D foe && foe != null) foe.UnbindElement();
+            _snare = null;
+            _freezeQueued = Frozen = false;
+        }
+
+        void TickBinding()
+        {
+            if (_snare == null) return;
+            if (!_snare.CanBeStruck || BindLeft <= 0f || (_snare is Duelist3D foe && !foe.Bound))
+            {
+                ReleaseBinding();
+                return;
+            }
+            if (!_freezeQueued || Frozen || BindAge < .14f) return;
+            Frozen = true;
+            _bindStart = Time.time;
+            _bindEnd = Time.time + 1.95f;
+            GameLoop.Instance.Notify(CombatMoment.Freeze, Snared.position);
+            AudioSynthManager.Instance?.PlayIce();
+            _supportHit.Damage = 13;
+            Land(_supportHit, _snare, Snared.position + Vector3.up, Vector3.up);
+        }
+
         bool CastSupport()
         {
+            // A second tap while the whip is travelling is buffered until contact.
+            if (Nature == Element.Water && CastElement == Element.Water && (CanFreeze || CastAge < CastLife))
+            {
+                _freezeQueued = true;
+                return true;
+            }
             if (WallRaised)
             {
                 _wall.enabled = false;
@@ -148,6 +193,12 @@ namespace Emberstep
             CastTravel = Nature == Element.Earth ? _wallDistance : 0f;
             _supportHits.Clear();
             _castLimit = OpenDistance(CastOrigin + Vector3.up, aim, Nature == Element.Fire ? 11f : 8.5f);
+            _freezeQueued = false;
+            if (Nature == Element.Fire)
+            {
+                Transform mark = AimTarget(11f);
+                if (mark != null) _castLimit = Mathf.Min(_castLimit, FlatDistance(mark));
+            }
             _supportReady = Time.time + (Nature == Element.Earth ? 7f : Nature == Element.Lightning ? 5f : 4f);
             CombatMoment moment = Nature switch
             {
@@ -165,7 +216,7 @@ namespace Emberstep
         {
             Element.Lightning => 2.1f,
             Element.Earth => Pushing ? .82f : 4.5f,
-            Element.Fire => 1.16f,
+            Element.Fire => ConvergeTime + .85f,
             _ => .97f
         };
 
@@ -180,7 +231,18 @@ namespace Emberstep
                 if (CastAge >= CastLife) _wall.enabled = false;
                 return;
             }
-            if (CastElement == Element.Lightning)
+            if (CastElement == Element.Fire)
+            {
+                if (CastAge < .21f) return;
+                CastTravel = Mathf.Lerp(0f, _castLimit, Mathf.InverseLerp(.21f, ConvergeTime, CastAge));
+                if (CastAge >= ConvergeTime && _pulse == 0)
+                {
+                    _pulse++;
+                    _supportHits.Clear();
+                    AudioSynthManager.Instance?.PlayFireBurst();
+                }
+            }
+            else if (CastElement == Element.Lightning)
             {
                 if (_pulse >= 5 || CastAge < .06f + _pulse * .45f) return;
                 _pulse++;
@@ -197,7 +259,7 @@ namespace Emberstep
             for (int i = Targets.Count - 1; i >= 0; i--)
             {
                 var target = Targets[i];
-                if (!CanHit(target) || _supportHits.Contains(target) || Combo.Victim == target.Body) continue;
+                if (!CanHit(target) || _supportHits.Contains(target) || Combo.Victim == target.Body || Carried(target)) continue;
                 Vector3 gap = target.Body.position - CastOrigin;
                 if (Mathf.Abs(gap.y) > 2.25f) continue;
                 gap.y = 0f;
@@ -206,45 +268,55 @@ namespace Emberstep
                 {
                     if (gap.magnitude > width) continue;
                 }
+                else if (CastElement == Element.Fire && _pulse > 0)
+                {
+                    if ((target.Body.position - Convergence).sqrMagnitude > 3.15f * 3.15f ||
+                        !HasPath(Convergence + Vector3.up, target.Body.position + Vector3.up)) continue;
+                }
                 else if (along < previous - .75f || along > CastTravel + .55f ||
                     Mathf.Abs(Vector3.Dot(gap, Vector3.Cross(Vector3.up, CastForward))) > width + .26f) continue;
                 if (OpenDistance(CastOrigin + Vector3.up, gap.normalized, gap.magnitude) + .08f < gap.magnitude) continue;
                 _supportHits.Add(target);
-                _supportHit.Heavy = CastElement != Element.Lightning;
+                _supportHit.Heavy = CastElement == Element.Earth || (CastElement == Element.Fire && _pulse > 0);
                 _supportHit.Damage = CastElement switch
                 {
-                    Element.Fire => 43, Element.Earth => 36, Element.Water => 26, _ => 7
+                    Element.Fire => _pulse == 0 ? 10 : 36, Element.Earth => 36, Element.Water => 18, _ => 7
                 };
                 _supportHit.GuardDamage = CastElement == Element.Earth ? 70f : _supportHit.Heavy ? 26f : 6f;
                 Vector3 point = target.Body.position + Vector3.up;
                 var result = Land(_supportHit, target, point, gap.normalized + Vector3.up * .34f);
+                if (result == StrikeResult.Hit && CastElement == Element.Fire && _pulse > 0 &&
+                    (Kindled == null || target.Body == LockTarget || target is Duelist3D))
+                {
+                    _kindled = target;
+                    _kindledUntil = Time.time + 2.5f;
+                }
                 if (result == StrikeResult.Hit && target is Duelist3D foe && _supportHit.Heavy)
-                    foe.Shove(CastForward, CastElement == Element.Water ? 11f : CastElement == Element.Earth ? 10f : 7f);
+                    foe.Shove(CastForward, CastElement == Element.Earth ? 10f : 7f);
                 if (result == StrikeResult.Hit && CastElement == Element.Water)
+                {
                     Guard = Mathf.Min(maxGuard, Guard + 16f);
+                    _snare = target;
+                    _bindStart = Time.time;
+                    _bindEnd = Time.time + 1.28f;
+                    if (target is Duelist3D caught) caught.BindElement();
+                    CastTravel = along;
+                    CastAge = CastLife;
+                    break;
+                }
             }
         }
 
         internal float FrontWidth(float distance) => CastElement switch
         {
             Element.Lightning => 3.65f, Element.Earth => 1.92f,
-            Element.Water => .78f + distance * .31f, _ => .62f + distance * .39f
+            Element.Water => .85f + distance * .045f, _ => 1.18f
         };
-
-        internal void FinishElement(Vector3 ground)
-        {
-            if (Nature == Element.Fire) { Fire.Ignite(ground); return; }
-            ImpactCenter = ground;
-            ImpactElement = Nature;
-            _impactStart = Time.time;
-            if (Nature == Element.Water) Health = Mathf.Min(maxHealth, Health + 22f);
-            if (Nature == Element.Earth) Guard = maxGuard;
-            AudioSynthManager.Instance?.PlayElement(Nature);
-        }
 
         void RequestUltimate()
         {
             if (!Playing) return;
+            if (Channeling) { CommandDrop(); return; }
             if (Flashing) { _repeat = Flashes < 8; return; }
             Ask(Want.Sunfall);
             if (CanChain) _wantUntil = _chainDeadline;
@@ -253,6 +325,7 @@ namespace Emberstep
         bool ExtraStrike()
         {
             if (!Playing) return false;
+            if (Channeling) { CommandDrop(); return true; }
             if (Flashing) { _extra = true; return true; }
             if (CurrentMove?.Sunfall != true || Phase == StrikePhase.Recover) return false;
             if (Combo.Active) Combo.QueueStrike();

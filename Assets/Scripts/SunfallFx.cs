@@ -17,7 +17,6 @@ namespace Emberstep
 
         PlayerController3D _hero;
         Move _move;
-        Element _element;
         Mesh _mesh;
         MeshRenderer _renderer;
         Material _material;
@@ -58,8 +57,6 @@ namespace Emberstep
         {
             _hero = hero;
             _move = hero.CurrentMove;
-            _element = hero.Nature;
-            _material.SetFloat("_Nature", (float)_element);
             _floor = hero.transform.position.y;
             _path = 0;
             _time = 0f;
@@ -143,7 +140,7 @@ namespace Emberstep
                 if (_hero.Weapon.Dual) Wreathe(_hero.OffhandPivot, wrap);
             }
             if (fire.Burning) FireBed(fire);
-            if (age >= 0f && age < 1f && (_element == Element.Fire || _power < .9f))
+            if (age >= 0f && age < 1f)
             {
                 Erupt(age);
                 if (_power > 0.9f) Inferno(age);
@@ -152,7 +149,6 @@ namespace Emberstep
             float intensity = Mathf.SmoothStep(0f, 0.87f, charge) * fade;
             if (age >= 0f) intensity = Mathf.Max(intensity, 1f - Mathf.SmoothStep(0f, 1f, age / 0.62f));
             if (fire.Burning) intensity = Mathf.Max(intensity, (.21f + fire.Pulse * .16f) * fire.Heat);
-            if (_element != Element.Fire) intensity = 0f;
             Shader.SetGlobalVector(FireLight, new Vector4(light.x, light.y, light.z, intensity));
 
             _mesh.Clear();

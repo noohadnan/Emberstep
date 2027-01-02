@@ -55,9 +55,31 @@ namespace Emberstep
 
         internal SunfallCombo Captured { get; private set; }
 
+        internal bool Bound { get; private set; }
+
+        internal void BindElement()
+        {
+            if (!_awake) Wake();
+            Interrupt();
+            Bound = true;
+            CurrentAction = HeroActionState.Hurt;
+            ActionSeconds = 1.8f;
+            _wish = _stride = _push = _velocity = Vector3.zero;
+            _guardUntil = 0f;
+        }
+
+        internal void UnbindElement()
+        {
+            if (!Bound) return;
+            Bound = false;
+            _push = _velocity = Vector3.zero;
+            if (Health > 0f && isActiveAndEnabled) React(HeroActionState.Hurt, .16f);
+        }
+
         internal void Launch(SunfallCombo combo)
         {
             Interrupt();
+            Bound = false;
             Captured = combo;
             CurrentAction = HeroActionState.Hurt;
             ActionSeconds = SunfallCombo.Finish;
@@ -79,7 +101,7 @@ namespace Emberstep
 
         void Update()
         {
-            if (Captured != null) { UpdateSecondary(); return; }
+            if (Bound || Captured != null) { UpdateSecondary(); return; }
             if (Playing && !_awake && Health > 0f && Hero != null && Hero.CanBeStruck && FlatDistance(Hero.transform) < wakeDistance) Wake();
 
             Vector3 wish = Vector3.zero;
@@ -210,7 +232,7 @@ namespace Emberstep
 
         protected override Defence Defend(in Strike strike, bool facing)
         {
-            if (!_awake || Captured != null) return Defence.None;
+            if (!_awake || Bound || Captured != null) return Defence.None;
             return facing && CurrentAction == HeroActionState.Block ? Defence.Block : Defence.None;
         }
 
@@ -246,7 +268,7 @@ namespace Emberstep
         {
             GameLoop.Instance.RecordDummyHit(s.Point, Mathf.RoundToInt(s.Damage * (GuardBroken ? 1.25f : 1f)), s.Heavy);
             AudioSynthManager.Instance?.PlayBodyImpact(s.Heavy);
-            if (Health <= 0f || Captured != null) return;
+            if (Health <= 0f || Bound || Captured != null) return;
             if (!_awake) { Wake(); return; }
             if (GuardBroken || (Attacking && (!s.Heavy || CurrentMove.Unblockable))) return; // light blows do not stop a committed attack
             if (CurrentAction == HeroActionState.Hurt && !s.Heavy) return;                    // no endless stun from quick strings
@@ -261,6 +283,7 @@ namespace Emberstep
         protected override void OnKilled()
         {
             Interrupt();
+            Bound = false;
             _awake = false;
             CurrentAction = HeroActionState.Down;
             GameLoop.Instance.Notify(CombatMoment.DuelistFell, Chest);
@@ -285,6 +308,7 @@ namespace Emberstep
             Captured = null;
             _guardReady = _guardUntil = 0f;
             Restore();
+            Bound = false;
             _awake = false;
             _wish = Vector3.zero;
             WeaponDrawn = false;

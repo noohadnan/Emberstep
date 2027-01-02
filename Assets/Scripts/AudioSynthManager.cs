@@ -130,6 +130,12 @@ namespace Emberstep
             ApplyVolumes();
         }
 
+        internal void PlayIce()
+        {
+            PlayClip(_glintClip, .64f, 1.44f, 1.60f);
+            PlayClip(_blockClip, .50f, 1.82f, 2.04f);
+        }
+
         public void PlayDrawRing() => PlayClip(_glintClip, .48f, .72f, .83f);
         public void PlayFireBurst() => PlayClip(_fireBurst, 0.95f, 0.97f, 1.03f);
         public void PlayLightSwing() => PlayClip(_lightSwingClip, 0.85f, 0.94f, 1.08f);

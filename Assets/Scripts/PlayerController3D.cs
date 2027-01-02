@@ -96,6 +96,7 @@ namespace Emberstep
         {
             if (GameLoop.Instance != null) { GameLoop.Instance.SandboxReset -= OnSandboxReset; GameLoop.Instance.DuelStarted -= OnDuelStarted; }
             if (_wall != null) Destroy(_wall.gameObject);
+            if (_shelf != null) Destroy(_shelf.gameObject);
             if (Hero == this) Hero = null;
         }
 
@@ -193,7 +194,7 @@ namespace Emberstep
                 GameLoop.Instance.StartRun();
                 return;
             }
-            if (!Playing || !Free || !_cc.isGrounded) return;
+            if (Channeling || !Playing || !Free || !_cc.isGrounded) return;
             Blade.Cancel();
             CurrentAction = HeroActionState.Jump;
             _velocity.y = jumpSpeed;
@@ -255,6 +256,7 @@ namespace Emberstep
                     if (!open || !_cc.isGrounded) return false;
                     if (VaultWait > 0f && !CanChain) return true;
                     if (Nature == Element.Lightning) { StartFlash(); return true; }
+                    if (Nature == Element.Water || Nature == Element.Earth) { StartRitual(); return true; }
                     _extra = false;
                     Interrupt();
                     Blade.Cancel();
@@ -275,8 +277,7 @@ namespace Emberstep
                         Range = vaultRange + Weapon.Length, Arc = 105f, Damage = 15, GuardDamage = 55f,
                         Swing = 0.42f, Recover = 0.34f, HitAt = 0.65f
                     };
-                    GameLoop.Instance.Notify(Nature == Element.Fire ? CombatMoment.Sunfall :
-                        Nature == Element.Water ? CombatMoment.Tidefall : CombatMoment.Faultline, Chest);
+                    GameLoop.Instance.Notify(CombatMoment.Sunfall, Chest);
                     return true;
 
                 case Want.Art:
@@ -415,7 +416,15 @@ namespace Emberstep
             }
 
             Fire.Tick(this);
+            TickBinding();
             TickSupport();
+            if (Channeling)
+            {
+                _want = Want.None;
+                TickRitual();
+                UpdateSecondary();
+                return;
+            }
             if (Flashing)
             {
                 Rush();
@@ -450,6 +459,8 @@ namespace Emberstep
                 if (Time.time > _wantUntil || (click && _wantUntil - Time.time > BufferSeconds - 0.02f && EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())) _want = Want.None;
                 else if (TryPerform(_want)) _want = Want.None;
             }
+
+            if (Channeling) return;
 
             // Guarding cancels anything short of a swing; a quick tap still holds long enough to parry
             bool guard = _blockHeld || Time.time - _blockPressedAt < parryWindow;

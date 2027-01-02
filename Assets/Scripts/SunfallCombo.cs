@@ -97,10 +97,13 @@ namespace Emberstep
 
         public void ResetLanding() => Landed = false;
 
+        bool _kindled;
+
         public void Launch(PlayerController3D hero, IStrikeTarget target, float ground)
         {
             _hero = hero;
             _target = target;
+            _kindled = hero.Kindled == target.Body;
             _foe = target as Duelist3D;
             _ground = ground;
             _start = hero.transform.position;
@@ -174,7 +177,7 @@ namespace Emberstep
                 {
                     Landed = true;
                     Vector3 point = Victim.position + Vector3.up * 0.12f;
-                    _hero.FinishElement(Victim.position);
+                    _hero.Fire.Ignite(Victim.position, _kindled);
                     _hero.Land(Finisher, _target, point, Vector3.down);
                     FeelAndVfxManager.Instance?.SunfallImpact(point, false);
                     AudioSynthManager.Instance?.PlayHeavyGroundImpact();

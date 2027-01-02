@@ -6,7 +6,7 @@ namespace Emberstep
 {
     /// <summary>World-space elemental fronts, basalt pillars and forked discharge paths driven by combat time.</summary>
     [DefaultExecutionOrder(190)]
-    internal sealed class ElementEffects : MonoBehaviour
+    internal sealed partial class ElementEffects : MonoBehaviour
     {
         readonly List<Vector3> _points = new(6000);
         readonly List<Vector4> _uv = new(6000);
@@ -62,7 +62,8 @@ namespace Emberstep
             _light.enabled = false;
             bool cast = _hero.CastAge < _hero.CastLife;
             bool rush = _hero.FlashAge < _hero.FlashCharge + .51f;
-            bool impact = _hero.ImpactAge < 1.18f;
+            bool pyre = _hero.Fire.Burning && _hero.Fire.Empowered;
+            bool impact = _hero.Channeling || _hero.Snared != null || _hero.Kindled != null || pyre;
             if ((!cast && !rush && !impact) || !_hero.isActiveAndEnabled || GameLoop.Instance?.State != RunState.Running)
             {
                 _renderer.enabled = false;
@@ -79,10 +80,27 @@ namespace Emberstep
                 {
                     case Element.Earth: Rampart(age, fade); break;
                     case Element.Lightning: Discharge(age, fade); break;
-                    default: Front(age, fade, _hero.CastElement == Element.Water); break;
+                    case Element.Water: Whip(age, fade); break;
+                    case Element.Fire: Pyre(age, fade); break;
                 }
             }
-            if (impact) Landing(_hero.ImpactCenter, _hero.ImpactAge, _hero.ImpactElement == Element.Water);
+            if (pyre) Furnace(_hero.Fire);
+            if (_hero.Kindled != null)
+            {
+                for (int j = 0; j < 22; j++)
+                {
+                    float u = Mathf.Repeat(Time.time * 1.36f + Hash(j), 1);
+                    Vector3 d = Radial(j * 2.4f + u * 2);
+                    Vector3 p = _hero.Kindled.position + Up * (u * 1.56f) + d * (.38f + u * .23f);
+                    Streak(p, p + Up * .17f + Vector3.Cross(d,Up) * .084f, .065f, Gold, 1f-u);
+                }
+            }
+            if (_hero.Snared != null) Binding();
+            if (_hero.Channeling)
+            {
+                if (_hero.Quake) Rift();
+                else Bloom();
+            }
             if (rush) Flash(_hero.FlashAge - _hero.FlashCharge);
             _mesh.Clear();
             _mesh.SetVertices(_points);
@@ -119,7 +137,7 @@ namespace Emberstep
             color.a = opacity;
             _tints.Add(color); _tints.Add(color);
             if (first) return;
-            var triangles = mode == 3 ? _rock : _faces;
+            var triangles = mode >= 3 && mode < 6 ? _rock : _faces;
             triangles.Add(n-2); triangles.Add(n); triangles.Add(n-1);
             triangles.Add(n-1); triangles.Add(n); triangles.Add(n+1);
         }
@@ -231,38 +249,6 @@ namespace Emberstep
             }
         }
 
-        void Front(float age, float fade, bool water)
-        {
-            Vector3 f = _hero.CastForward, r = Vector3.Cross(Up,f);
-            float d = _hero.CastTravel, w = _hero.FrontWidth(d);
-            Vector3 front = _hero.CastOrigin + f*d;
-            float build = Mathf.SmoothStep(.08f,1f,age/.24f);
-            for (int layer = 0; layer < 4; layer++)
-            for (int i = 0; i <= 64; i++)
-            {
-                float x = i/32f - 1f, bell = Mathf.Sqrt(Mathf.Max(0f,1f-x*x));
-                float curl = Mathf.Sin((water ? 5.4f : 11f)*x + age*8f + layer*.9f);
-                Vector3 at = front + r*(x*w) - f*(.54f*x*x + layer*.20f);
-                float height = build * (.95f + .32f*curl + d*.14f) * (.6f + bell*.4f);
-                if (water)
-                {
-                    float theta = layer * .74f + age*3.3f + x*2.3f;
-                    at += Up*(.38f + height*(.45f+.32f*Mathf.Cos(theta))) + f*(.43f*Mathf.Sin(theta));
-                }
-                else at += Up*(.29f + height*.41f + layer*.09f);
-                Vector3 width = (Up-f*(.32f + .25f*curl)) * (height * bell * (water ? .54f : 1.04f));
-                Pair(i==0,at,width, x*8f, water ? 1 : 2, layer*2.4f, Color.white, fade*(1f-layer*.11f));
-            }
-            for (int j = 0; j < 48; j++)
-            {
-                float x = Hash(j)*2f-1f, t = Mathf.Repeat(age*1.92f+Hash(j+48),1f);
-                float h = build*(.5f+Hash(j+23)*2.2f) * (water ? Mathf.Sin(t*Mathf.PI) : t);
-                Vector3 p = front + r*x*w + Up*(.36f+h) - f*t*1.3f;
-                Streak(p, p+Up*.16f+f*.25f,.05f,water ? Foam : Gold,fade*(1f-t));
-            }
-            Illuminate(front+Up, water ? Foam : Gold, 3.2f*fade, 6f);
-        }
-
         void Rampart(float age, float fade)
         {
             Vector3 r = Vector3.Cross(Up,_hero.CastForward);
@@ -305,30 +291,6 @@ namespace Emberstep
                 Pair(false,top+Up*radius*.51f,Vector3.zero,1,3,seed,rock*1.65f,1);
             }
             Streak(basePoint+Up*.055f,top, radius*.23f,Gold,.6f);
-        }
-
-        void Landing(Vector3 center, float age, bool water)
-        {
-            float fade = 1f - Mathf.SmoothStep(0f,1f,(age-.43f)/.75f);
-            float spread = Mathf.SmoothStep(0f,1f,age/.54f);
-            Ring(center+Up*.1f,spread*4.5f,.34f*fade,water ? Foam : Gold,fade);
-            for (int j=0; j<18; j++)
-            {
-                Vector3 radial = Quaternion.AngleAxis(j*20f,Up)*Vector3.forward;
-                float h = (.85f + Hash(j)*2.7f)*fade;
-                if (!water)
-                {
-                    float rise = Mathf.SmoothStep(0f,1f,(age-.08f*Hash(j))/.26f);
-                    Pillar(center+radial*(1.27f+.58f*Hash(j)),h*rise,.4f,j,radial*.75f*fade);
-                }
-                else for(int i=0;i<=18;i++)
-                {
-                    float t = i/18f;
-                    Vector3 p = center + radial*(.5f + spread*3f*t) + Up*(.15f+h*Mathf.Sin(Mathf.PI*t));
-                    Pair(i==0,p,Vector3.Cross(radial,Up) * (.54f*(1f-t)),t*6,1,j,Color.white,fade);
-                }
-            }
-            Illuminate(center+Up,water ? Foam : Gold,5f*fade,6f);
         }
     }
 }

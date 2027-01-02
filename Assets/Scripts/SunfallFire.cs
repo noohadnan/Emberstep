@@ -12,14 +12,16 @@ namespace Emberstep
         public Vector3 Center { get; private set; }
         public float Age { get; private set; } = Duration;
         public bool Burning => Age < Duration;
-        public float Radius => Mathf.SmoothStep(3.1f, 1.85f, Age / Duration);
+        public bool Empowered { get; private set; }
+        public float Radius => Mathf.SmoothStep(3.1f, 1.85f, Age / Duration) + (Empowered ? .9f : 0f);
         // Keep the edge readable through the last damage pulse, then let the coals die away.
         public float Heat => Mathf.Lerp(1f, .58f, Age / (Damage.Length * Interval))
             * Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(Damage.Length * Interval, Duration, Age));
         public float Pulse => Mathf.Clamp01(1f - (Age - Interval * _ticks) / 0.21f);
 
-        public void Ignite(Vector3 ground)
+        public void Ignite(Vector3 ground, bool empowered)
         {
+            Empowered = empowered;
             Center = ground;
             Age = 0f;
             _ticks = 0;
@@ -33,7 +35,7 @@ namespace Emberstep
             Age += Time.deltaTime;
             while (_ticks < Damage.Length && Age >= (_ticks + 1) * Interval)
             {
-                int damage = Damage[_ticks++];
+                int damage = Damage[_ticks++] + (Empowered ? 3 : 0);
                 for (int i = Fighter.Targets.Count - 1; i >= 0; i--)
                 {
                     var target = Fighter.Targets[i];

@@ -193,7 +193,8 @@ namespace Emberstep
             }
             if (steering && player.Blade.Weight > 0f) SteeredCut(player.Blade);
             Balance(dt);
-            if (player != null && player.Flashing)
+            if (player != null && player.Channeling) Gather(player);
+            else if (player != null && player.Flashing)
             {
                 float t = _phase == StrikePhase.Windup ? 0f : player.PhaseProgress;
                 float weight = _phase == StrikePhase.Windup ? player.PhaseProgress : 1f;
@@ -212,7 +213,13 @@ namespace Emberstep
             }
             if (_hero.CurrentMove != null && _hero.CurrentMove.Sunfall) VaultPose();
             if (_hero is Duelist3D foe && foe.Captured != null) Toss(foe.Captured);
-            bool paired = player != null && player.Combo.Active;
+            if (_hero is Duelist3D captive && captive.Bound && PlayerController3D.Hero is { Channeling: true } caster)
+            {
+                float lift = caster.Lift * (1f - caster.Drop);
+                RotateBody(Quaternion.Euler(-53f * lift, 72f * lift, -19f * lift));
+                _pose.Planted = Vector2.zero;
+            }
+            bool paired = player != null && (player.Combo.Active || player.Channeling);
             if (_paired && !paired) { changed = true; fade = 0.22f; }
             _paired = paired;
             if (_catching) { changed = true; fade = 0.18f; _catching = false; }
@@ -222,6 +229,27 @@ namespace Emberstep
             Apply();
             Feet(dt);
             Hands(dt);
+            if (player != null && player.Channeling)
+            {
+                CastHand(player, _armR, 1f);
+                CastHand(player, _armL, -1f);
+            }
+            else if (player != null && player.Free && !steering && !player.Weapon.Dual &&
+                (player.CastElement == Element.Water || player.CastElement == Element.Fire))
+            {
+                // Let go with the leading hand, then find the grip again before normal movement resumes.
+                float time = player.Frozen ? player.BindAge : player.CastAge;
+                if (time < .65f)
+                {
+                    float t = time / .65f;
+                    float arc = Mathf.Sin(Mathf.PI * t);
+                    bool water = player.CastElement == Element.Water;
+                    Vector3 offset = player.Frozen ? new Vector3(.03f, .41f - t*.59f, .48f)
+                        : water ? new Vector3(-.39f * Mathf.Cos(t*4f), .22f - t*.43f, .57f)
+                        : new Vector3(-.07f, .07f, .17f + arc*.49f);
+                    ReachHand(_armL, offset, arc, -1f);
+                }
+            }
             _floor = _hero.IsGrounded ? transform.position.y : Mathf.Min(_floor, transform.position.y);
             _cloth.Tick(dt, _floor);
         }
@@ -431,6 +459,44 @@ namespace Emberstep
             if (_phase == StrikePhase.Recover && ((PlayerController3D)_hero).Combo.Landed)
                 finish = new Vector2(-0.08f, -1.25f);
             GuidedCut(finish, -1f, -0.18f, weight, air * 0.65f);
+        }
+
+        internal Vector3 Palm => _armL.Hand.T.position;
+
+        void Gather(PlayerController3D player)
+        {
+            float load = (1f - player.Lift) * Mathf.SmoothStep(0f, 1f, player.RitualAge / .22f);
+            float press = player.Drop * (1f - Mathf.SmoothStep(0f, 1f, player.ImpactAge / .58f));
+            float raise = player.Lift * (1f - player.Drop);
+            float coil = player.Quake ? 0f : Mathf.Sin(player.RitualAge * 4.8f) * 29f * (1f - player.Drop);
+            _pose.Hips.y -= (player.Quake ? .22f : .13f) * (load + press);
+            for (int i = 0; i <= HeadIndex; i++)
+            {
+                float w = i <= ChestIndex ? .25f + .25f * i : 1f - (i - ChestIndex) * .13f;
+                _pose.Turn[i] = Quaternion.Euler((22f * load - 17f * raise + 32f * press) * w, coil * w, 0f) * _pose.Turn[i];
+            }
+            CarryWeapon();
+        }
+
+        void CastHand(PlayerController3D p, Arm arm, float side)
+        {
+            float sweep = p.RitualAge * 5.1f;
+            float w = Mathf.SmoothStep(0f, 1f, p.RitualAge / .25f) * (1f - Mathf.SmoothStep(0f, 1f, (p.ImpactAge - .15f) / .53f));
+            float spread = Mathf.Sin(p.Lift * Mathf.PI) + p.Crown * .17f * Mathf.Sin(sweep);
+            Vector3 reach = p.Quake
+                ? new Vector3(side * (.16f + spread * .38f), -.48f + 1.1f * p.Lift, .37f - .18f * p.Lift)
+                : new Vector3(side * (.14f + Mathf.Cos(sweep) * .31f), side * Mathf.Sin(sweep) * .36f + p.Lift * .19f, .46f);
+            Vector3 finish = p.Quake ? new Vector3(side * .15f, -.54f, .36f) : new Vector3(side * .50f, -.08f, .32f);
+            ReachHand(arm, Vector3.Lerp(reach, finish, Mathf.Sqrt(p.Drop)), w, side);
+        }
+
+        void ReachHand(Arm arm, Vector3 offset, float w, float side)
+        {
+            Vector3 wrist = arm.Upper.At + offset;
+            Bend(arm.Upper, arm.Fore, arm.Hand, arm.UpperLength, arm.ForeLength, Vector3.Lerp(arm.Hand.At, wrist, w));
+            ElbowOut(arm);
+            Quaternion palm = Quaternion.LookRotation(arm.Hand.At - arm.Fore.At, Vector3.right * -side) * Quaternion.Inverse(arm.Palm);
+            Set(arm.Hand, Quaternion.Slerp(arm.Hand.Turn, palm, w));
         }
 
         void Toss(SunfallCombo combo)
@@ -814,7 +880,7 @@ namespace Emberstep
 
         void Feet(float dt)
         {
-            bool stands = !(_hero is Duelist3D foe && foe.Captured != null) && _hero.IsGrounded && _action != HeroActionState.Roll && _action != HeroActionState.Down && _action != HeroActionState.Jump;
+            bool stands = (_hero is PlayerController3D player && player.Channeling) || !(_hero is Duelist3D foe && foe.Captured != null) && _hero.IsGrounded && _action != HeroActionState.Roll && _action != HeroActionState.Down && _action != HeroActionState.Jump;
             float hold = stands ? 1f - Mathf.InverseLerp(1.9f, 2.6f, _pace.magnitude) : 0f; // at a run a foot touches too briefly to be pinned: grabbing and letting go would jolt the leg
             // Stopped in mid-stride: bring the feet back under him, one at a time
             bool rests = stands && _pace.magnitude < 0.15f && (_action == HeroActionState.Idle || _action == HeroActionState.Block);
