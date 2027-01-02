@@ -223,12 +223,22 @@ namespace Emberstep
                 Vector3 axis = hero.Epicenter - hero.Anchor;
                 float heading = Mathf.Atan2(axis.x, axis.z) * Mathf.Rad2Deg;
                 Vector3 middle = Vector3.Lerp(heroTarget.position, hero.Epicenter + Vector3.up * hero.Altitude, .58f + fall * .15f);
+                if (!hero.Quake)
+                {
+                    Vector3 lip = hero.WaveFront + heroTarget.forward * .61f + Vector3.up * (1.26f * rise * (1-fall));
+                    middle = Vector3.Lerp(heroTarget.position, lip, .78f + fall * .14f);
+                    w = Mathf.SmoothStep(0,1,hero.RitualAge/.94f) * (1f-Mathf.SmoothStep(0,1,(hero.ImpactAge-.12f)/.68f));
+                }
                 focus = Vector3.Lerp(focus, middle, w);
-                float orbitAngle = hero.Quake ? -49f - 23f * rise : 32f + 61f * rise;
+                float orbitAngle = hero.Quake ? -49f - 23f * rise : -64f - 59f * rise;
                 yaw = Mathf.LerpAngle(yaw, heading + orbitAngle, w);
-                pitch = Mathf.Lerp(pitch, (hero.Quake ? 12f - rise * 20f : 6f) + 26f * fall, w);
+                pitch = Mathf.Lerp(pitch, (hero.Quake ? 12f - rise * 20f : 8f) + 24f * hero.Drop, w);
                 targetRadius = Mathf.Lerp(targetRadius, 4.14f + axis.magnitude * .49f +
                     (hero.Quake ? 3.26f : 1.35f) * rise - .48f * fall, w);
+                if (!hero.Quake)
+                    targetRadius = Mathf.Lerp(targetRadius, 6.1f+rise*5.15f, w);
+                else
+                    targetRadius += w * (.72f*rise - 1.25f*fall + 1.75f*Mathf.SmoothStep(0,1,hero.ImpactAge/.26f));
                 targetHeight = Mathf.Lerp(targetHeight, 1.07f + .32f * rise * (1f - fall), w);
                 targetShoulder *= 1f - w;
                 targetFov += w * (5f * fall + 3f * rise);

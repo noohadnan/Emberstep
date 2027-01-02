@@ -36,7 +36,7 @@ namespace Emberstep
         TextMeshProUGUI _nature, _support, _strikeHint;
         static readonly string[] Elements = { "FIRE", "WATER", "EARTH", "LIGHTNING" };
         static readonly string[] Supports = { "PYRE COIL", "RIPTIDE", "RAMPART", "DISCHARGE" };
-        static readonly string[] Ultimates = { "SUNFALL", "ICE BLOOM", "RIFT CRUSH", "STORMSTEP" };
+        static readonly string[] Ultimates = { "SUNFALL", "TIDAL BREAK", "RIFT CRUSH", "STORMSTEP" };
         static readonly Color[] Accents = { new Color(1f,.61f,.27f), new Color(.39f,.91f,1f),
             new Color(.95f,.79f,.51f), new Color(.69f,.81f,1f) };
         TextMeshProUGUI _vault, _legend, _flaskText, _artText, _foeName, _callout;
@@ -160,11 +160,12 @@ namespace Emberstep
             if (_strikeHint.gameObject.activeSelf)
             {
                 _strikeHint.color = accent;
-                _strikeHint.text = hero.PromptDrop ? (hero.Quake ? "R  /  ATTACK     CRUSH" : "R  /  ATTACK     SHATTER")
+                _strikeHint.text = hero.PromptDrop ? (hero.Quake ? "R  /  ATTACK     CRUSH" : "R  /  ATTACK     BREAK WAVE")
                     : hero.Flashing ? $"STORMSTEP    {hero.Flashes}/8     /     LMB OR J   CUT"
                     : hero.CanChain ? $"R   DASH AGAIN    {hero.Flashes}/8     /     {hero.ChainTime:F1}s"
                     : hero.Combo.CanStrike || (cinematic && !hero.Combo.Active && hero.Phase != StrikePhase.Recover)
-                        ? "LMB OR J    /    FOLLOW-UP CUT"
+                        ? $"TAP R  /  ATTACK     FOLLOW-UP CUT{(hero.Combo.Active && hero.Combo.Queued > 0 ? $"    +{hero.Combo.Queued}" : "")}"
+                    : hero.Combo.Active && hero.Combo.Queued > 0 ? $"FOLLOW-UPS QUEUED    {hero.Combo.Queued}"
                     : hero.Combo.Active && hero.Combo.ExtraCount > 0 ? $"EXTRA CUTS    {hero.Combo.ExtraCount}" : "";
             }
             _legend.text = GameLoop.Instance.Duelist is Duelist3D incoming && incoming.CanCounter
