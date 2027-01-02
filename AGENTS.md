@@ -24,6 +24,11 @@ Third-person sword-fighting sandbox in a generated castle town. Unity 6000.7.1f1
 | `GameLoop.cs` | Owns the run state (Ready, Running, Paused...), combo, damage and duels. Raises the events others listen to |
 | `Fighter.cs` | Shared by hero and duelist: attacks, health, guard, parries, staggers, movement |
 | `PlayerController3D.cs` | The hero: turns input into actions |
+| `BladeGesture.cs`, `BladeSweep.cs`, `SlashRibbon.cs` | Read mouse strokes, check blade contact after the pose and draw the trail |
+| `ElementCombat.cs`, `ElementRitual.cs` | Parts of `PlayerController3D` that handle support casts, Stormstep, Tidal Break and Rift Crush |
+| `SunfallCombo.cs`, `SunfallFire.cs`, `SunfallFx.cs` | Fire combo, lingering damage and effects |
+| `ElementEffects.cs`, `ElementSurfaces.cs`, `TidalEffects.cs` | Draw the elemental attacks, surfaces and debris |
+| `ElementAudio.cs`, `StoneStorm.cs` | Synthesize and play elemental sound effects |
 | `Duelist3D.cs` | The opponent's decisions |
 | `Weapons.cs` | `Move`, `Weapon` and `Armory.All`: every weapon's timing, reach and damage |
 | `HeroPose.cs` | Plays movement clips on the 77-joint skeleton. Never changes timing, damage or movement |
@@ -31,6 +36,7 @@ Third-person sword-fighting sandbox in a generated castle town. Unity 6000.7.1f1
 | `ClothChains.cs` | Coat, sleeve, scarf and cord physics |
 | `TownLife.cs` | Walkers, workers, birds and leaves. `WardAt` says which ward a place is in |
 | `Townsfolk.cs` | One villager's pose, with a lower update rate at a distance |
+| `TownImpact.cs`, `StrikeProp.cs`, `TownStructure.cs` | Track civilian and prop damage, link scenery colliders and restore damaged surfaces on reset |
 | `CameraTargetProxy3D.cs` | Exploring and battle camera |
 | `GameShellUI.cs` | Title, HUD, pause and touch controls, all built in code |
 | `FeelAndVfxManager.cs`, `AudioSynthManager.cs` | Effects, hit-stop, shake and synthesized sound |
@@ -40,7 +46,7 @@ Third-person sword-fighting sandbox in a generated castle town. Unity 6000.7.1f1
 
 `PlayerController2D`, `CameraTargetProxy`, `ParallaxLayer` and `TrainingDummy` are left from the 2D version and aren't in the scene. Don't build on them.
 
-Input lives in `Assets/Settings/InputSystem_Actions.inputactions`. Some names are Unity's defaults: `Interact` is the heavy attack, and `Sprint` and `Crouch` both dodge.
+Input lives in `Assets/Settings/InputSystem_Actions.inputactions`. Some names are Unity's defaults: `Interact` is the heavy attack, and `Sprint` and `Crouch` both dodge. `Element` cycles elements, `Support` casts E and `Sunfall` handles R for all four elements. See the [combat guide](COMBAT_README.md#where-to-tune) for timing and the playtest checklist.
 
 ## Conventions
 
@@ -48,7 +54,7 @@ Input lives in `Assets/Settings/InputSystem_Actions.inputactions`. Some names ar
 - Metres, Y up, north is +Z. Buildings and props face -Z at yaw 0; people face +Z.
 - Models use `Assets/Shaders/CourtyardToon.shader`: vertex colour RGB is painted shade, alpha is how much it sways in the wind.
 - UI colours come from `Palette`.
-- Townsfolk are scenery. They never implement `IStrikeTarget`.
+- Townsfolk are scenery. They never implement `IStrikeTarget`. A separate `TownImpact` component receives hits and keeps them out of duel targeting and scoring.
 - Nothing downloads or runs an AI model in the game. Movement is baked beforehand.
 
 ## Working with the Editor

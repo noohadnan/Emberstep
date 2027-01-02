@@ -21,16 +21,18 @@ It is a combat sandbox, not a finished game: there is one opponent, one training
 There is no download yet, so you run it from the Unity Editor.
 
 1. Install [Unity Hub](https://docs.unity3d.com/hub/manual/InstallHub.html) and Unity **6000.7.1f1**.
-2. Clone the repository:
+2. Clone the repository and switch to the combat branch. If you already have a clone, run `git fetch origin` and `git switch combat-flow` in that folder.
 
    ```bash
-   git clone --branch combat-flow https://github.com/noohadnan/Emberstep.git
+   git clone https://github.com/noohadnan/Emberstep.git
+   cd Emberstep
+   git switch combat-flow
    ```
 
 3. In Unity Hub, choose **Add project from disk** and pick the `Emberstep` folder. The first import takes a while.
 4. Open `Assets/GameDev.unity` and press **Play**.
 
-You don't need Blender, Python or any AI model to play or to change the game's code. To make an app, use **File > Build Profiles**. Earlier builds were tested on Apple Silicon. The combat branch has also been exercised in the Windows Editor.
+You don't need Blender, Python or any AI model to play or to change the game's code. To make an app, use **File > Build Profiles**. The game has been built on Apple Silicon. The combat branch has also been tested in the Windows Editor.
 
 ## Controls
 
@@ -64,7 +66,7 @@ Hold left to take control of the weapon. The camera stays steady while you drag.
 
 A short step carries the edge into reach. Back away to give up the step. A raised guard or solid wall knocks a steered cut back. Try drawing out the duelist's guard with one stroke, then changing direction as it drops.
 
-Twin blades use one hand per swipe while the other stays in guard. Swipe left to cut with the right blade or right to cut with the left. Vertical swipes alternate hands. Click right while holding left to toggle a two-blade cross-cut for the next swipe. Releasing left resets the mode. A parry can use both blades. Right-click alone still guards.
+Twin blades use one hand per swipe while the other stays in guard. Swipe left to cut with the right blade or right to cut with the left. Vertical swipes alternate hands. Click right while holding left to switch between single and crossed cuts. In crossed mode, drag left to cross the blades and right to open them. Releasing left resets the mode. A parry can use both blades. Right-click alone still guards.
 
 Swipe toward a pale glint to counter. The weapon moves into the path of the incoming blade for a brief catch. Holding still gives no protection. Dodge red attacks with Shift. You can strafe, back away or dodge during normal swings. Armored moves and plunges still commit you to the attack.
 

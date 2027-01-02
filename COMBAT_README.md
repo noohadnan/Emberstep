@@ -4,7 +4,7 @@ Open the repository root in VS Code. Start with [AGENTS.md](AGENTS.md) and the [
 
 ## Review the branch
 
-`combat-flow` starts at `b014a2c`. The branch covers cursor swordplay, evasion, duelist reactions, the four elements, town damage, sound, shaders, camera, HUD and telemetry. For just the latest five gameplay commits, compare `adc69ec` to `5c75ac7`.
+`combat-flow` starts at `b014a2c`. The branch covers cursor swordplay, evasion, duelist reactions, the four elements, town damage, sound, shaders, camera, HUD and telemetry. For the five gameplay commits covering town damage, status effects and sound, compare `adc69ec` to `5c75ac7`.
 
 ```bash
 git status --short --branch
@@ -27,11 +27,11 @@ git diff --cached
 git commit -m "Align Sunfall damage with the visible fire edge"
 ```
 
-After reviewing all commits, check `git remote -v` and publish with `git push --set-upstream origin combat-flow`. The branch can be reviewed independently of `main`.
+For this branch, check that `git branch --show-current` says `combat-flow` and `git remote get-url origin` points to `noohadnan/Emberstep`. Contributors with write access can publish just this branch with `git push --set-upstream origin combat-flow`. For other contributions, follow [CONTRIBUTING.md](CONTRIBUTING.md#make-a-change).
 
 ## Commit and file map
 
-Read top to bottom. Bare C# filenames are under `Assets/Scripts/`. Other paths start at the repository root. A `+ .meta` suffix includes the adjacent Unity metadata file in that commit. The final documentation update changes `README.md` and `COMBAT_README.md`.
+Read top to bottom. Bare C# filenames are under `Assets/Scripts/`. Other paths start at the repository root. A `+ .meta` suffix includes the adjacent Unity metadata file in that commit. This guide update covers `README.md`, `COMBAT_README.md` and the code map in `AGENTS.md`.
 
 ### Weapons, input and contact
 
@@ -92,6 +92,13 @@ Read top to bottom. Bare C# filenames are under `Assets/Scripts/`. Other paths s
 | `1136f5a` | Slow soaked targets before a second cast freezes them and show combat statuses | `Duelist3D.cs`, `ElementCombat.cs`, `ElementRitual.cs`, `GameShellUI.cs`, `TidalEffects.cs`, `TownLife.cs` |
 | `5c75ac7` | Separate Discharge from Stormstep thunder, stun on each pass and voice forming ice | `AudioSynthManager.cs`, `ElementAudio.cs`, `ElementCombat.cs`, `StoneStorm.cs` |
 
+### Documentation and HUD colours
+
+| Commit | Change | Files |
+|---|---|---|
+| `7dbd6a0` | Document combat controls, verification and the files in each branch commit | `COMBAT_README.md`, `README.md` |
+| `41a0e4d` | Use the shared palette for combat prompts and town health | `GameShellUI.cs`, `Palette.cs` |
+
 ## Where to tune
 
 All scripts below live in Assets/Scripts. Preserve the order of input, motor, pose, then contact. BladeSweep uses both fighters' final hand positions. Moving hit detection into Update can put the sword a frame behind the rendered pose.
@@ -118,7 +125,7 @@ All scripts below live in Assets/Scripts. Preserve the order of input, motor, po
 
 ## Verification and next playtest
 
-The five gameplay commits after `adc69ec` each compiled from their staged C# sources against the local Unity references. This check does not run Unity or compile the shaders. The latest gameplay and audio changes still need an in-editor pass.
+The five gameplay commits after `adc69ec` and the HUD palette change each compiled from their staged C# sources against the local Unity references. This check does not run Unity or compile the shaders. The latest gameplay and audio changes still need an in-editor pass.
 
 ### Earlier results
 
@@ -148,7 +155,7 @@ Run the checks in the regular Editor and exit Play Mode afterward. Repeat melee 
 4. Draw a guard and wait for the opening. Strike a wall, a loose prop and the dummy. A wall should stop the cursor cut, a prop should rock and the dummy should score. Freeze a civilian with E twice, check that score stays unchanged and reset to release them.
 5. Swipe into a pale glint. Check that the blades meet, the parry scores once and a red attack still requires a dodge. Repeat while strafing.
 6. Try Fire R against a guard, in open space and on a marked opponent. Queue aerial cuts. Check both fighters remain visible near walls and roofs, then leave the fire and watch the burn finish. Reset mid-burn.
-7. Hit a moving duelist and a walking civilian with Water E. Check the slow, recast during travel, freeze, rising ice sound and thaw. Time R on a frozen target. Check the HUD clears when the effect ends.
+7. Hit a moving duelist and a walking civilian with Water E. Check the slow, recast during travel, freeze, rising ice sound and thaw. Time R on a frozen target. Check that the status clears on thaw or recovery and that the damage labels stay legible against the scenery.
 8. Push Earth E through a prop into a building. Check debris, surface deformation and solid collision. Repeat with E then R to see the jaws close before the slam. Verify stuns, civilian HP, disappearance on defeat and restoration on reset. Check the Console for material or shader errors.
 9. Use Lightning E alone and listen for continuous electricity. Chain eight R passes with and without E. Check stun recovery between passes, thunder on one and eight, and whether the tails mask other hits.
 10. Inspect the Console without clearing earlier entries. Follow the [telemetry checks](AGENTS.md) with Unity CLI connected. Check all ten ability identifiers and confirm town damage earns no duel score.
