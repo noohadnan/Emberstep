@@ -1,0 +1,353 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Emberstep
+{
+    internal enum Element { Fire, Water, Earth, Lightning }
+
+    /// <summary>Element selection, traveling support attacks and the repeatable lightning rush.</summary>
+    public partial class PlayerController3D
+    {
+        internal Element Nature { get; private set; }
+        internal Element CastElement { get; private set; }
+        internal float SupportWait => Mathf.Max(0f, _supportReady - Time.time);
+        internal float CastAge { get; private set; } = 99f;
+        internal float CastTravel { get; private set; }
+        internal Vector3 CastOrigin { get; private set; }
+        internal Vector3 CastForward { get; private set; }
+        internal bool WallRaised => _wall != null && _wall.enabled;
+        internal bool Pushing { get; private set; }
+        internal bool Flashing => CurrentMove?.Flash == true;
+        internal int Flashes { get; private set; }
+        internal bool CanChain => Flashes > 0 && Flashes < 8 && Time.time < _chainDeadline;
+        internal float ChainTime => Mathf.Max(0f, _chainDeadline - Time.time);
+        internal float FlashAge => Time.time - _flashStart;
+        internal Vector3 FlashOrigin { get; private set; }
+        internal Vector3 FlashEnd { get; private set; }
+        internal float FlashCharge => Flashes == 1 ? .19f : .075f;
+        internal bool Energized => CastElement == Element.Lightning && CastAge < 2.1f;
+        internal Vector3 ImpactCenter { get; private set; }
+        internal float ImpactAge => Time.time - _impactStart;
+        internal Element ImpactElement { get; private set; }
+
+        float _wallDistance, _supportReady, _castLimit, _chainDeadline, _flashDistance, _flashCovered;
+        float _flashStart = -99f, _impactStart = -99f;
+        int _pulse;
+        bool _extra, _repeat;
+        Vector3 _rushDirection;
+        BoxCollider _wall;
+        readonly RaycastHit[] _obstacles = new RaycastHit[24];
+        readonly HashSet<IStrikeTarget> _supportHits = new(), _flashHits = new();
+        readonly Move _supportHit = new Move { Armored = true };
+        readonly Move _flash = new Move { Flash = true, Armored = true, Heavy = true, GuardDamage = 27f };
+
+        void ClearElements()
+        {
+            if (_wall != null) _wall.enabled = false;
+            if (Flashing) EndAction();
+            CastAge = 99f;
+            _supportReady = _chainDeadline = 0f;
+            _flashStart = _impactStart = -99f;
+            Flashes = 0;
+            Pushing = _repeat = _extra = false;
+            _supportHits.Clear();
+            _flashHits.Clear();
+        }
+
+        void CycleElement()
+        {
+            if (!Playing || CurrentMove?.Sunfall == true || Flashing || Health <= 0f) return;
+            Nature = (Element)(((int)Nature + 1) % 4);
+            _chainDeadline = 0f;
+            _repeat = false;
+            AudioSynthManager.Instance?.PlayUiClick();
+        }
+
+        Vector3 AimElement(float range)
+        {
+            Transform mark = LockTarget != null ? LockTarget : FindTarget(range, 46f)?.Body;
+            Vector3 aim = mark == null ? GetCameraRelativeDirection(Vector2.up) :
+                Vector3.ProjectOnPlane(mark.position - transform.position, Vector3.up);
+            return aim.sqrMagnitude < .001f ? transform.forward : aim.normalized;
+        }
+
+        // Existing architecture uses box and mesh colliders for scenery. Do not mistake a fighter for a wall.
+        float OpenDistance(Vector3 origin, Vector3 dir, float range, float radius = .08f)
+        {
+            int count = Physics.SphereCastNonAlloc(origin, radius, dir, _obstacles, range, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+            {
+                var col = _obstacles[i].collider;
+                if (!(col is BoxCollider || col is MeshCollider) || col.GetComponentInParent<TrainingDummy3D>() != null) continue;
+                range = Mathf.Min(range, _obstacles[i].distance);
+            }
+            return range;
+        }
+
+        internal bool HasPath(Vector3 from, Vector3 to)
+        {
+            Vector3 path = to - from;
+            return OpenDistance(from, path.normalized, path.magnitude) + .08f >= path.magnitude;
+        }
+
+        bool CastSupport()
+        {
+            if (WallRaised)
+            {
+                _wall.enabled = false;
+                Pushing = true;
+                CastAge = 0f;
+                CastTravel = _wallDistance;
+                _castLimit = OpenDistance(CastOrigin + Vector3.up, CastForward, 9f, .33f);
+                GameLoop.Instance.Notify(CombatMoment.RampartPush, CastOrigin);
+                AudioSynthManager.Instance?.PlayHeavyGroundImpact();
+                return true;
+            }
+            if (SupportWait > 0f) return true;
+            if (!_cc.isGrounded || !(Free || Recovering || EvadeExit)) return false;
+            Vector3 aim = AimElement(11f);
+            if (Nature == Element.Earth)
+            {
+                // Leave both fighters on their own side when raising the wall in melee range.
+                _wallDistance = 1.45f;
+                foreach (var target in Targets)
+                {
+                    if (!CanHit(target)) continue;
+                    Vector3 gap = target.Body.position - transform.position;
+                    float along = Vector3.Dot(aim, gap);
+                    if (along > 0f && Mathf.Abs(Vector3.Dot(Vector3.Cross(Vector3.up,aim),gap)) < 2.2f)
+                        _wallDistance = Mathf.Clamp(along - .82f, .84f, _wallDistance);
+                }
+                Vector3 center = transform.position + aim * _wallDistance + Vector3.up * 1.15f;
+                Quaternion facing = Quaternion.LookRotation(aim);
+                var area = new Vector3(1.92f, 1.02f, .36f);
+                if (Physics.CheckBox(center, area, facing, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    GameLoop.Instance.Notify(CombatMoment.Denied, center);
+                    return true;
+                }
+                if (_wall == null)
+                {
+                    _wall = new GameObject("Rampart collision").AddComponent<BoxCollider>();
+                    _wall.size = new Vector3(3.84f, 2.3f, .66f);
+                }
+                _wall.transform.SetPositionAndRotation(center, facing);
+                _wall.enabled = true;
+            }
+            if (!Free) { LeaveEvade(); Interrupt(); EndAction(); }
+            Blade.Cancel();
+            _lastFight = Time.time;
+            WeaponDrawn = true;
+            CastOrigin = transform.position;
+            CastForward = aim;
+            transform.forward = aim;
+            CastElement = Nature;
+            Pushing = false;
+            _pulse = 0;
+            CastAge = 0f;
+            CastTravel = Nature == Element.Earth ? _wallDistance : 0f;
+            _supportHits.Clear();
+            _castLimit = OpenDistance(CastOrigin + Vector3.up, aim, Nature == Element.Fire ? 11f : 8.5f);
+            _supportReady = Time.time + (Nature == Element.Earth ? 7f : Nature == Element.Lightning ? 5f : 4f);
+            CombatMoment moment = Nature switch
+            {
+                Element.Earth => CombatMoment.Rampart,
+                Element.Water => CombatMoment.Breaker,
+                Element.Lightning => CombatMoment.Discharge,
+                _ => CombatMoment.Firefront
+            };
+            GameLoop.Instance.Notify(moment, Chest);
+            AudioSynthManager.Instance?.PlayElement(Nature);
+            return true;
+        }
+
+        internal float CastLife => CastElement switch
+        {
+            Element.Lightning => 2.1f,
+            Element.Earth => Pushing ? .82f : 4.5f,
+            Element.Fire => 1.16f,
+            _ => .97f
+        };
+
+        void TickSupport()
+        {
+            if (CastAge >= CastLife) return;
+            float previous = CastTravel;
+            CastAge += Time.deltaTime;
+            if (CastElement == Element.Earth && !Pushing)
+            {
+                CastTravel = _wallDistance;
+                if (CastAge >= CastLife) _wall.enabled = false;
+                return;
+            }
+            if (CastElement == Element.Lightning)
+            {
+                if (_pulse >= 5 || CastAge < .06f + _pulse * .45f) return;
+                _pulse++;
+                _supportHits.Clear();
+                CastOrigin = transform.position;
+            }
+            else
+            {
+                float start = Pushing ? _wallDistance : 0f;
+                if (CastAge < .10f) return;
+                CastTravel = Mathf.Lerp(start, _castLimit, Mathf.InverseLerp(.10f, CastLife - .21f, CastAge));
+            }
+            float width = FrontWidth(CastTravel);
+            for (int i = Targets.Count - 1; i >= 0; i--)
+            {
+                var target = Targets[i];
+                if (!CanHit(target) || _supportHits.Contains(target) || Combo.Victim == target.Body) continue;
+                Vector3 gap = target.Body.position - CastOrigin;
+                if (Mathf.Abs(gap.y) > 2.25f) continue;
+                gap.y = 0f;
+                float along = Vector3.Dot(gap, CastForward);
+                if (CastElement == Element.Lightning)
+                {
+                    if (gap.magnitude > width) continue;
+                }
+                else if (along < previous - .75f || along > CastTravel + .55f ||
+                    Mathf.Abs(Vector3.Dot(gap, Vector3.Cross(Vector3.up, CastForward))) > width + .26f) continue;
+                if (OpenDistance(CastOrigin + Vector3.up, gap.normalized, gap.magnitude) + .08f < gap.magnitude) continue;
+                _supportHits.Add(target);
+                _supportHit.Heavy = CastElement != Element.Lightning;
+                _supportHit.Damage = CastElement switch
+                {
+                    Element.Fire => 43, Element.Earth => 36, Element.Water => 26, _ => 7
+                };
+                _supportHit.GuardDamage = CastElement == Element.Earth ? 70f : _supportHit.Heavy ? 26f : 6f;
+                Vector3 point = target.Body.position + Vector3.up;
+                var result = Land(_supportHit, target, point, gap.normalized + Vector3.up * .34f);
+                if (result == StrikeResult.Hit && target is Duelist3D foe && _supportHit.Heavy)
+                    foe.Shove(CastForward, CastElement == Element.Water ? 11f : CastElement == Element.Earth ? 10f : 7f);
+                if (result == StrikeResult.Hit && CastElement == Element.Water)
+                    Guard = Mathf.Min(maxGuard, Guard + 16f);
+            }
+        }
+
+        internal float FrontWidth(float distance) => CastElement switch
+        {
+            Element.Lightning => 3.65f, Element.Earth => 1.92f,
+            Element.Water => .78f + distance * .31f, _ => .62f + distance * .39f
+        };
+
+        internal void FinishElement(Vector3 ground)
+        {
+            if (Nature == Element.Fire) { Fire.Ignite(ground); return; }
+            ImpactCenter = ground;
+            ImpactElement = Nature;
+            _impactStart = Time.time;
+            if (Nature == Element.Water) Health = Mathf.Min(maxHealth, Health + 22f);
+            if (Nature == Element.Earth) Guard = maxGuard;
+            AudioSynthManager.Instance?.PlayElement(Nature);
+        }
+
+        void RequestUltimate()
+        {
+            if (!Playing) return;
+            if (Flashing) { _repeat = Flashes < 8; return; }
+            Ask(Want.Sunfall);
+            if (CanChain) _wantUntil = _chainDeadline;
+        }
+
+        bool ExtraStrike()
+        {
+            if (!Playing) return false;
+            if (Flashing) { _extra = true; return true; }
+            if (CurrentMove?.Sunfall != true || Phase == StrikePhase.Recover) return false;
+            if (Combo.Active) Combo.QueueStrike();
+            else _extra = true;
+            return true;
+        }
+
+        void StartFlash()
+        {
+            bool chained = CanChain;
+            Flashes = chained ? Flashes + 1 : 1;
+            _chainDeadline = 0f;
+            Interrupt();
+            Blade.Cancel();
+            _finishing = _repeat = _extra = false;
+            _flashHits.Clear();
+            _flashStart = _lastFight = Time.time;
+            _vaultReady = Time.time + vaultCooldown;
+            FlashOrigin = FlashEnd = transform.position;
+            var mark = LockTarget != null ? LockTarget : FindTarget(10f, chained ? 180f : 48f)?.Body;
+            Vector3 aim = mark == null ? AimElement(10f) : Vector3.ProjectOnPlane(mark.position - FlashOrigin, Vector3.up).normalized;
+            if (aim.sqrMagnitude < .5f) aim = transform.forward;
+            float range = mark == null ? 7f : Mathf.Clamp(FlatDistance(mark) + 1.85f, 2.2f, 10f);
+            // Pass the shoulder instead of trying to teleport through a CharacterController.
+            float side = Mathf.Abs(_moveInput.x) > .25f ? Mathf.Sign(_moveInput.x) : Flashes % 2 == 0 ? -1f : 1f;
+            float offset = mark == null ? 0f : Mathf.Min(1.34f, .96f + 1.2f / range);
+            _rushDirection = (aim * (range - 1.65f) + Vector3.Cross(Vector3.up, aim) * side * offset).normalized;
+            _flashDistance = OpenDistance(FlashOrigin + Vector3.up, _rushDirection, range, _cc.radius);
+            _flashCovered = 0f;
+            transform.forward = _rushDirection;
+            CurrentAction = HeroActionState.HeavyMelee;
+            WeaponDrawn = true;
+            ActionSeconds = FlashCharge;
+            Phase = StrikePhase.Windup;
+            PhaseProgress = 0f;
+            _flash.Clip = Weapon.Lights[(Flashes - 1) % Weapon.Lights.Length].Clip;
+            _flash.Damage = (Flashes == 8 ? 36 : 17) + (Energized ? 5 : 0);
+            CurrentMove = _flash;
+            GameLoop.Instance.Notify(CombatMoment.Stormstep, Chest);
+        }
+
+        void Rush()
+        {
+            const float duration = .17f;
+            float elapsed = FlashAge - FlashCharge;
+            if (elapsed < 0f)
+            {
+                PhaseProgress = Mathf.Clamp01(FlashAge / FlashCharge);
+                Motor(Vector3.zero, Vector3.down * .025f);
+                return;
+            }
+            if (Phase == StrikePhase.Windup)
+            {
+                Phase = StrikePhase.Swing;
+                AudioSynthManager.Instance?.PlayElement(Element.Lightning);
+            }
+            Invulnerable = true;
+            PhaseProgress = Mathf.Clamp01(elapsed / duration);
+            float travel = _flashDistance * (1f - Mathf.Pow(1f - PhaseProgress, 2f));
+            Vector3 from = transform.position;
+            float hop = .34f * Mathf.Sin(Mathf.PI * PhaseProgress);
+            Motor(Vector3.zero, _rushDirection * (travel - _flashCovered) +
+                Vector3.up * (FlashOrigin.y + hop - from.y - .025f));
+            _flashCovered = travel;
+            FlashEnd = transform.position;
+            for (int i = Targets.Count - 1; i >= 0; i--)
+            {
+                var target = Targets[i];
+                if (!CanHit(target) || _flashHits.Contains(target)) continue;
+                Vector3 center = target.Body.position + Vector3.up;
+                Vector3 a = from + Vector3.up, segment = FlashEnd - from;
+                Vector3 near = a + segment * Mathf.Clamp01(Vector3.Dot(center - a, segment) / Mathf.Max(.0001f, segment.sqrMagnitude));
+                Vector3 gap = center - near;
+                if (gap.magnitude > 1.63f || OpenDistance(near, gap.normalized, gap.magnitude) + .06f < gap.magnitude) continue;
+                _flashHits.Add(target);
+                var result = Land(_flash, target, center, _rushDirection);
+                if (result != StrikeResult.Missed && result != StrikeResult.Evaded)
+                    FeelAndVfxManager.Instance?.BladeImpact(center, _rushDirection, Flashes == 8, result == StrikeResult.Blocked);
+            }
+            if (PhaseProgress < 1f) return;
+            EndAction();
+            _chainDeadline = Flashes < 8 ? Time.time + .92f : 0f;
+            if (_extra)
+            {
+                _extra = false;
+                var move = Weapon.Lights[Flashes % Weapon.Lights.Length];
+                FaceToward(AimTarget(4f), 1000f);
+                Begin(Attack(move, .065f, .09f));
+            }
+            if (_repeat)
+            {
+                Ask(Want.Sunfall);
+                _wantUntil = _chainDeadline;
+            }
+            _repeat = false;
+        }
+    }
+}

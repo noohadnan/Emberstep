@@ -65,6 +65,8 @@ namespace Emberstep
             _guardUntil = 0f;
         }
 
+        internal void Shove(Vector3 dir, float speed) => _push = dir * speed;
+
         internal void Carry(Vector3 at) => Motor(Vector3.zero, at - transform.position);
 
         internal void Release(SunfallCombo combo)

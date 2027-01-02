@@ -109,7 +109,7 @@ namespace Emberstep
             _impulseSource.GenerateImpulseWithForce(guarded ? 0.10f : 0.18f);
             Scatter(point, Vector3.up, Palette.LanternCore, guarded ? 16 : 32, 9f);
             SlowMotion(guarded ? 0.32f : 0.14f, guarded ? 0.09f : 0.19f);
-            AudioSynthManager.Instance?.PlayFireBurst();
+            if (PlayerController3D.Hero.Nature == Element.Fire) AudioSynthManager.Instance?.PlayFireBurst();
         }
 
         internal void SurfaceImpact(Vector3 point, Vector3 direction, bool heavy, bool wood)
@@ -177,7 +177,7 @@ namespace Emberstep
                     break;
                 case CombatMoment.Glint: Flash(pos, Palette.SlashLight, 0.32f, 0.22f); break;
                 case CombatMoment.Peril: Flash(pos, Palette.SlashHeavyEdge, 0.6f, 0.60f); break;
-                case CombatMoment.Sunfall: _fire.Ignite(PlayerController3D.Hero); break;
+                case CombatMoment.Sunfall: case CombatMoment.Tidefall: case CombatMoment.Faultline: _fire.Ignite(PlayerController3D.Hero); break;
                 case CombatMoment.Art: Burst(pos, Palette.SlashHeavyCore, 12); break;
                 case CombatMoment.Heal: Burst(pos, Palette.RoofTealLight, 16); break;
                 case CombatMoment.DuelistFell: Burst(pos, Palette.SlashHeavyCore, 14); SlowMotion(0.4f, 0.45f); break;

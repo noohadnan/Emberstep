@@ -44,6 +44,7 @@ namespace Emberstep
         }
         public int Trail(int hand)
         {
+            if (Extra) return ExtraTime > .23f && ExtraTime < .77f ? 10 + ExtraCount : 0;
             for (int i = 0; i < _sequence.Length; i++)
             {
                 Cut b = _sequence[i];
@@ -73,6 +74,26 @@ namespace Emberstep
         Vector3 _origin, _start;
         float _ground;
         int _hits;
+        bool _queued, _bonusHit;
+        float _bonusClock;
+        const float BonusDuration = .245f;
+        public bool Extra => _bonusClock > 0f;
+        public float ExtraTime => Mathf.Clamp01(_bonusClock / BonusDuration);
+        public int ExtraCount { get; private set; }
+        public bool CanStrike => Active && Age < Chop && ExtraCount < 3 && !_queued;
+        public void QueueStrike() { if (CanStrike) _queued = true; }
+
+        // The paired motion holds at contact while the player cuts back across the same target.
+        public Vector2 ReturnCut(Vector2 at, int hand)
+        {
+            if (!Extra) return at;
+            float t = ExtraTime;
+            float side = (ExtraCount % 2 == 0 ? 1f : -1f) * (hand == 0 ? 1f : -1f);
+            Vector2 axis = new Vector2(.95f * side, -.62f);
+            if (t < .25f) return Vector2.Lerp(at, -axis, Mathf.SmoothStep(0f, 1f, t * 4f));
+            if (t < .75f) return axis * Mathf.SmoothStep(-1f, 1f, (t - .25f) * 2f);
+            return Vector2.Lerp(axis, at, Mathf.SmoothStep(0f, 1f, (t - .75f) * 4f));
+        }
 
         public void ResetLanding() => Landed = false;
 
@@ -90,7 +111,9 @@ namespace Emberstep
             _sequence = hero.Weapon == Armory.Katana ? Draw : hero.Weapon == Armory.Greatsword ? Cleave
                 : hero.Weapon.Dual ? Flurry : Spear;
             _airCut.Damage = 30 / _sequence.Length;
-            _hits = 0;
+            _hits = ExtraCount = 0;
+            _bonusClock = 0f;
+            _queued = false;
             LastHit = -1f;
             Landed = false;
             if (_foe != null) _foe.Launch(this);
@@ -107,6 +130,14 @@ namespace Emberstep
         // First the target rises alone. The hero pushes off later and catches up at the apex.
         public Vector3 Step()
         {
+            if (Extra)
+            {
+                float beforeCut = ExtraTime;
+                _bonusClock += Time.deltaTime;
+                if (beforeCut < .5f && ExtraTime > .5f) _bonusClock = BonusDuration * .5f;
+                if (ExtraTime >= 1f) _bonusClock = 0f;
+                return Vector3.zero;
+            }
             float before = Age;
             Age += Time.deltaTime;
             // Preserve even the quickest draw pose across a long frame.
@@ -143,7 +174,7 @@ namespace Emberstep
                 {
                     Landed = true;
                     Vector3 point = Victim.position + Vector3.up * 0.12f;
-                    _hero.Fire.Ignite(Victim.position);
+                    _hero.FinishElement(Victim.position);
                     _hero.Land(Finisher, _target, point, Vector3.down);
                     FeelAndVfxManager.Instance?.SunfallImpact(point, false);
                     AudioSynthManager.Instance?.PlayHeavyGroundImpact();
@@ -190,6 +221,17 @@ namespace Emberstep
         // Check the posed edge after hand IK. The crossing finish counts once even if both blades connect.
         public void Strike()
         {
+            if (Extra)
+            {
+                if (ExtraTime < .5f || _bonusHit) return;
+                _bonusHit = true;
+                if (!Touches(_hero.SwordPivot, out var contact) &&
+                    (!_hero.Weapon.Dual || !Touches(_hero.OffhandPivot, out contact))) return;
+                Vector3 direction = _hero.transform.right * (ExtraCount % 2 == 0 ? 1f : -1f) - Vector3.up * .58f;
+                _hero.Land(ReturnStrike, _target, contact, direction);
+                FeelAndVfxManager.Instance?.BladeImpact(contact, direction, false, false);
+                return;
+            }
             if (Landed || _hits >= _sequence.Length) return;
             Cut beat = _sequence[_hits];
             if (Age < beat.Time) return;
@@ -203,6 +245,13 @@ namespace Emberstep
             Vector3 cut = _hero.transform.right * beat.Axis.x + Vector3.up * beat.Axis.y;
             if (beat.Thrust) cut = _hero.transform.forward;
             _hero.Land(_airCut, _target, body, cut);
+            if (_queued)
+            {
+                _queued = _bonusHit = false;
+                _bonusClock = .0001f;
+                ExtraCount++;
+                AudioSynthManager.Instance?.PlayLightSwing();
+            }
             FeelAndVfxManager.Instance?.BladeImpact(body, cut, _sequence == Cleave || _sequence == Draw || beat.Time == Chop, false);
         }
 
@@ -214,6 +263,7 @@ namespace Emberstep
             return (steel - body).sqrMagnitude <= 0.75f * 0.75f;
         }
 
+        static readonly Move ReturnStrike = new Move { Damage = 12, Sunfall = true, Armored = true };
         static readonly Move Finisher = new Move { Damage = 40, Armored = true, Heavy = true, Slam = true };
     }
 }

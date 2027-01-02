@@ -193,6 +193,23 @@ namespace Emberstep
             }
             if (steering && player.Blade.Weight > 0f) SteeredCut(player.Blade);
             Balance(dt);
+            if (player != null && player.Flashing)
+            {
+                float t = _phase == StrikePhase.Windup ? 0f : player.PhaseProgress;
+                float weight = _phase == StrikePhase.Windup ? player.PhaseProgress : 1f;
+                float side = player.Flashes % 2 == 0 ? 1f : -1f;
+                _pose.Hips.y -= .13f * weight * (1f - t);
+                GuidedCut(new Vector2(side * Mathf.SmoothStep(-1.18f, 1.24f, t), -.48f + t),
+                    -1f, .15f, weight, .75f * (1f - t));
+            }
+            else if (player != null && player.CastAge < .46f && player.Free && !steering)
+            {
+                float t = player.CastAge / .46f;
+                float reach = Mathf.SmoothStep(0f, 1f, t * 3f) * (1f - Mathf.SmoothStep(0f, 1f, (t - .46f) / .54f));
+                Vector2 aim = player.CastElement == Element.Earth ? new Vector2(0f, 1f - 2f * t)
+                    : new Vector2(Mathf.Lerp(-1f, 1f, t), player.CastElement == Element.Lightning ? .8f : .06f);
+                GuidedCut(aim, -1f, .22f, reach, .35f);
+            }
             if (_hero.CurrentMove != null && _hero.CurrentMove.Sunfall) VaultPose();
             if (_hero is Duelist3D foe && foe.Captured != null) Toss(foe.Captured);
             bool paired = player != null && player.Combo.Active;
@@ -347,8 +364,8 @@ namespace Emberstep
             leap.Sample(Mathf.Lerp(leap.Start, leap.End, rise * .54f + combo.Landing * .46f), _step);
             BlendLegs(_step, air);
             _pose.Hips.y -= .15f * (1f - air);
-            Vector2 right = AirPath(combo, 0);
-            Vector2 left = w.Dual ? AirPath(combo, 1) : right;
+            Vector2 right = combo.ReturnCut(AirPath(combo, 0), 0);
+            Vector2 left = w.Dual ? combo.ReturnCut(AirPath(combo, 1), 1) : right;
             float drive = combo.Ease(.46f, .67f) + .72f * combo.Ease(1.37f, 1.53f);
             float coil = w == Armory.Katana ? combo.Ease(.18f, .46f) * (1f - combo.Ease(.59f, .67f)) : 0f;
             float twist = w.Dual ? (right.x + left.x) * .62f : right.x;

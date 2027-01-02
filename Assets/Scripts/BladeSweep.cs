@@ -62,6 +62,12 @@ namespace Emberstep
             if (_frame == Time.frameCount) return;
             _frame = Time.frameCount;
             var m = _owner.CurrentMove;
+            if (m?.Flash == true)
+            {
+                // Rush sweeps the actual displacement after controller collisions.
+                foreach (var ribbon in _ribbons) ribbon.Draw();
+                return;
+            }
             if (_owner is PlayerController3D caster && caster.Combo.Active)
             {
                 var combo = caster.Combo;

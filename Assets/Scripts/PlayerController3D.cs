@@ -10,9 +10,9 @@ namespace Emberstep
     /// hold-to-guard with a parry on the first instant, sidesteps and rolls that slip through attacks, plunging attacks,
     /// weapon switching mid-string, and a weapon art paid for with Ember earned by fighting well.
     /// </summary>
-    public class PlayerController3D : Fighter
+    public partial class PlayerController3D : Fighter
     {
-        enum Want { None, Light, Heavy, Dodge, Art, Heal, Swap, Sunfall }
+        enum Want { None, Light, Heavy, Dodge, Art, Heal, Swap, Sunfall, Support }
 
         [Header("Movement & Roll")]
         [SerializeField] float moveSpeed = 4.4f;
@@ -81,6 +81,7 @@ namespace Emberstep
         {
             base.Awake();
             Hero = this;
+            gameObject.AddComponent<ElementEffects>();
             _home = transform.position;
             _homeRotation = transform.rotation;
             Flasks = maxFlasks;
@@ -94,6 +95,7 @@ namespace Emberstep
         void OnDestroy()
         {
             if (GameLoop.Instance != null) { GameLoop.Instance.SandboxReset -= OnSandboxReset; GameLoop.Instance.DuelStarted -= OnDuelStarted; }
+            if (_wall != null) Destroy(_wall.gameObject);
             if (Hero == this) Hero = null;
         }
 
@@ -107,6 +109,7 @@ namespace Emberstep
             Bind("Player/Jump", c => TriggerJump());
             Bind("Player/Attack", c =>
             {
+                if (ExtraStrike()) return;
                 if (c.control.device is not Mouse) Ask(Want.Light);
                 else if (Playing) Blade.Press();
             });
@@ -119,7 +122,9 @@ namespace Emberstep
                 SetBlock(true);
             }, c => SetBlock(false));
             Bind("Player/LockOn", c => ToggleLock());
-            Bind("Player/Sunfall", c => Ask(Want.Sunfall));
+            Bind("Player/Sunfall", c => RequestUltimate());
+            Bind("Player/Support", c => { if (Playing) Ask(Want.Support); });
+            Bind("Player/Element", c => CycleElement());
             Bind("Player/WeaponArt", c => Ask(Want.Art));
             Bind("Player/Heal", c => Ask(Want.Heal));
             Bind("Player/NextWeapon", c => SelectWeapon((System.Array.IndexOf(Armory.All, Weapon) + 1) % Armory.All.Length));
@@ -132,6 +137,7 @@ namespace Emberstep
 
         protected override void OnDisable()
         {
+            ClearElements();
             Fire.Clear();
             if (Combo.Active) { Combo.Release(); EndAction(); }
             Blade.Cancel();
@@ -157,7 +163,7 @@ namespace Emberstep
         void Ask(Want want) { _want = want; _wantUntil = Time.time + BufferSeconds; }
 
         public void SetMoveInput(Vector2 input) => _moveInput = input;
-        public void TriggerLightMelee() => Ask(Want.Light);
+        public void TriggerLightMelee() { if (!ExtraStrike()) Ask(Want.Light); }
         public void TriggerHeavyMelee() => Ask(Want.Heavy);
         public void TriggerRoll() => Ask(Want.Dodge);
         public void TriggerArt() => Ask(Want.Art);
@@ -242,9 +248,14 @@ namespace Emberstep
                     Begin(LockTarget != null ? Sidestep() : Roll());
                     return true;
 
+                case Want.Support:
+                    return CastSupport();
+
                 case Want.Sunfall:
                     if (!open || !_cc.isGrounded) return false;
-                    if (VaultWait > 0f) return true;
+                    if (VaultWait > 0f && !CanChain) return true;
+                    if (Nature == Element.Lightning) { StartFlash(); return true; }
+                    _extra = false;
                     Interrupt();
                     Blade.Cancel();
                     _finishing = false;
@@ -264,7 +275,8 @@ namespace Emberstep
                         Range = vaultRange + Weapon.Length, Arc = 105f, Damage = 15, GuardDamage = 55f,
                         Swing = 0.42f, Recover = 0.34f, HitAt = 0.65f
                     };
-                    GameLoop.Instance.Notify(CombatMoment.Sunfall, Chest);
+                    GameLoop.Instance.Notify(Nature == Element.Fire ? CombatMoment.Sunfall :
+                        Nature == Element.Water ? CombatMoment.Tidefall : CombatMoment.Faultline, Chest);
                     return true;
 
                 case Want.Art:
@@ -403,6 +415,13 @@ namespace Emberstep
             }
 
             Fire.Tick(this);
+            TickSupport();
+            if (Flashing)
+            {
+                Rush();
+                UpdateSecondary();
+                return;
+            }
             if (Combo.Active)
             {
                 if (Combo.Victim == null || !Combo.Victim.gameObject.activeInHierarchy)
@@ -549,6 +568,8 @@ namespace Emberstep
             if (m.Sunfall && !Combo.Active && result == StrikeResult.Hit && (target is Duelist3D || target is TrainingDummy3D))
             {
                 Combo.Launch(this, target, _vaultOrigin.y);
+                if (_extra) Combo.QueueStrike();
+                _extra = false;
                 _lock = target;
                 Invulnerable = true;
             }
@@ -592,6 +613,7 @@ namespace Emberstep
 
         protected override void OnKilled()
         {
+            ClearElements();
             Fire.Clear();
             Interrupt();
             _lock = null;
@@ -610,6 +632,7 @@ namespace Emberstep
 
         void Refresh()
         {
+            ClearElements();
             Fire.Clear();
             Combo.Release();
             Blade.Cancel();
