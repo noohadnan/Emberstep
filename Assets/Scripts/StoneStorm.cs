@@ -111,8 +111,89 @@ namespace Emberstep
             }
         }
 
+        // Freeze from the bottom up. A soft pressure swell becomes a spreading crystalline
+        // resonance. Each layer blooms before the previous one fades, with no shatter transient.
+        void Frost()
+        {
+            Band(0,.088f,.23f,136,1.85f,.38f);
+            Band(.034f,.12f,.26f,337,1.64f,.24f);
+            Band(.093f,.13f,.23f,2400,.82f,.19f);
+            for (int k=0;k<54;k++)
+            {
+                float u=k/53f, pan=Random01()*1.36f-.68f;
+                float at=.05f+u*.61f+Random01()*.03f;
+                float hz=(710+u*1480)*(.47f+1.35f*Random01());
+                Band(at,.005f,.036f,hz,16f,.091f,pan);
+                Band(at,.014f,.080f,hz*1.63f,49f,.054f,-pan);
+            }
+            for(int k=0;k<9;k++)
+            {
+                float at=.22f+k*.053f;
+                float pitch=860+Random01()*940+k*183;
+                float pan=Random01()-.5f;
+                float phase=0;
+                for (int i=(int)(at*_rate);i<_samples.Length/2;i++)
+                {
+                    float t=i/(float)_rate-at;
+                    float grow=1-(float)Exp(-Max(0,t)*44);
+                    phase+=6.2831853f/_rate*pitch*(.994f+.006f*grow);
+                    float glass=(float)(Sin(phase)+.32*Sin(phase*2.36))*grow*grow*(float)Exp(-t*4.9f)*.101f;
+                    _samples[i*2]+=glass*(1-pan);
+                    _samples[i*2+1]+=glass*(1+pan);
+                }
+            }
+            for (int k=0;k<145;k++)
+            {
+                float u=Random01();
+                float hz=1000+Random01()*3580+u*1650;
+                Band(.062f+u*.59f,.0016f,.014f,hz,21,.10f*u,Random01()-.5f);
+            }
+            for(int i=0;i<_samples.Length;i++)
+            {
+                float u=Min(1f,i/(1.23f*_rate));
+                _samples[i]*=.24f+1.28f*u*u;
+            }
+            Reflect(.164f,.94f,.22f,3900,.46f);
+        }
+
+        // Continuous tearing voltage with a resonant whine. E swells in sync with its five pulses.
+        void Corona(float seconds, float level, bool rising, bool field=false)
+        {
+            int end=Min(_samples.Length/2,(int)(_rate*seconds));
+            double scale=2*PI/_rate, phase=0, carrier=0, flutter=0;
+            float drift=0, grit=0, low=0;
+            for (int i=0;i<end;i++)
+            {
+                float t=i/(float)_rate, u=i/(float)end;
+                float noise=Random01()*2-1;
+                drift+=.008f*(noise-drift);
+                grit+=.56f*(noise-grit);
+                low+=.23f*(grit-low);
+                double surge=field?Pow(.5+.5*Cos((t-.06)*2*PI/.45),4):0;
+                double drive=rising ? .63+.55*u : .91+.08*surge+.032*Sin(t*23);
+                flutter+=scale*(104+24*Sin(24*t)+177*drift);
+                phase+=scale*(566*drive+1690*drift+77*Sin(flutter));
+                carrier+=scale*(2100*drive+2750*drift+85*Sin(2*flutter));
+                double pulse=.56+.31*Sin(flutter)+.13*Sin(flutter*1.71);
+                double env=Min(1,t/.028f)*Min(1,(seconds-t)/.11f)*(rising?.24+.76*u:.72+.28*surge);
+                double arc=.51*Sin(carrier+1.36*Sin(phase))+.24*Sin(2.06*carrier+1.9*Sin(phase))
+                    +.23*Sin(phase+.8*Sin(2.13*phase))+.76*(grit-low);
+                float s=(float)(level*env*arc*pulse);
+                _samples[2*i]+=s*(1f+.21f*grit);
+                _samples[2*i+1]+=s*(1f-.21f*grit);
+            }
+            // Low, uneven bursts of corona hiss sit behind the charge, including the dash tail.
+            for(float at=.015f;at<seconds-.03f;at+=.024f+.067f*Random01())
+                Band(at,.001f,.018f,3450+Random01()*2400,1.15f,.31f*level,Random01()-.5f);
+        }
+
         void Storm(Cue cue)
         {
+            if (cue==Cue.Stream)
+            {
+                Corona(2.1f,.94f,false,true);
+                return;
+            }
             bool charge=cue==Cue.Charge, pulse=cue==Cue.Arc;
             bool final=cue==Cue.Thunder;
             if (charge || pulse)
@@ -191,10 +272,14 @@ namespace Emberstep
             float seconds = cue switch
             {
                 Cue.Split => 1.64f, Cue.Fall => .42f, Cue.Wall => 1.1f, Cue.Collision => 2.52f,
-                Cue.Arc => .56f, Cue.Charge => .19f, Cue.Thunder => 4.46f, _ => 1.35f
+                Cue.Ice => 1.34f, Cue.Arc => .56f, Cue.Charge => .19f, Cue.Thunder => 4.46f, Cue.Stream => 2.19f, _ => 1.35f
             };
             var mix=new StoneStorm(rate,seconds,413+(int)cue);
-            if(cue>=Cue.Charge) mix.Storm(cue); else mix.Stone(cue);
+            if (cue==Cue.Ice) mix.Frost();
+            else if(cue>=Cue.Charge) mix.Storm(cue); else mix.Stone(cue);
+            if (cue==Cue.Charge) mix.Corona(.19f,.84f,true);
+            if (cue==Cue.Thunder) mix.Corona(.63f,.40f,false);
+            if (cue==Cue.Bolt || cue==Cue.Arc) mix.Corona(.24f,.54f,false);
             var data=mix._samples;
             for(int i=0;i<data.Length;i++)
             {

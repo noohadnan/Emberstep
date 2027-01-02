@@ -371,7 +371,6 @@ namespace Emberstep
             {
                 if (_pulse >= 5 || CastAge < .06f + _pulse * .45f) return;
                 _pulse++;
-                AudioSynthManager.Instance?.PlayLightning(_pulse, false);
                 _supportHits.Clear();
                 CastOrigin = transform.position;
             }
@@ -526,7 +525,7 @@ namespace Emberstep
             _flash.Clip = Weapon.Lights[(Flashes - 1) % Weapon.Lights.Length].Clip;
             _flash.Damage = (Flashes == 8 ? 36 : 17) + (Energized ? 5 : 0);
             CurrentMove = _flash;
-            if (!chained) AudioSynthManager.Instance?.PlayElement(Element.Lightning);
+            if (!chained) AudioSynthManager.Instance?.PlayTerrain(ElementAudio.Cue.Charge, .69f);
             GameLoop.Instance.Notify(CombatMoment.Stormstep, Chest);
         }
 
@@ -543,7 +542,7 @@ namespace Emberstep
             if (Phase == StrikePhase.Windup)
             {
                 Phase = StrikePhase.Swing;
-                AudioSynthManager.Instance?.PlayLightning(Flashes, true);
+                AudioSynthManager.Instance?.PlayStormstep(Flashes);
             }
             Invulnerable = true;
             PhaseProgress = Mathf.Clamp01(elapsed / duration);
@@ -566,8 +565,8 @@ namespace Emberstep
                 if (gap.magnitude > 1.63f || OpenDistance(near, gap.normalized, gap.magnitude) + .06f < gap.magnitude) continue;
                 _flashHits.Add(target);
                 var result = Land(_flash, target, center, _rushDirection);
-                if (result == StrikeResult.Hit && (Flashes == 8 || Flashes == 1 && Energized))
-                    StaggerTarget(target, Flashes == 8 ? 1.56f : .94f);
+                if (result == StrikeResult.Hit)
+                    StaggerTarget(target, Flashes == 8 ? 1.56f : Energized ? .94f : .72f);
                 if (result != StrikeResult.Missed && result != StrikeResult.Evaded)
                     FeelAndVfxManager.Instance?.BladeImpact(center, _rushDirection, Flashes == 8, result == StrikeResult.Blocked);
             }
