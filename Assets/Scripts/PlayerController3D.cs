@@ -711,7 +711,7 @@ namespace Emberstep
                 Phase = StrikePhase.Recover;
                 FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
                 // A missed launcher still leaves a damaging fire zone where the dash actually ended.
-                Fire.Ignite(transform.position, false);
+                Fire.Ignite(transform.position, false, _vaultDirection);
                 FeelAndVfxManager.Instance?.SunfallImpact(transform.position + Vector3.up*.12f, false);
             }
             if (elapsed >= CurrentMove.Swing + CurrentMove.Recover) EndAction();

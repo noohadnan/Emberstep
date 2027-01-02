@@ -337,32 +337,46 @@ namespace Emberstep
             float age = fire.Age;
             float heat = fire.Heat * Mathf.SmoothStep(0f, 1f, age / .32f);
             Vector3 floor = fire.Center + Vector3.up * .055f;
-            float radius = fire.Radius;
             Vector3 across = Vector3.Cross(_camera, Vector3.up).normalized;
-            // A broken perimeter follows the damaging edge. Coals inside flare with each pulse.
-            for (int j = 0; j < 16; j++)
-            for (int i = 0; i <= 14; i++)
+            // Charred ground under glowing lava channels. A radial strip runs from the core to each tip.
+            for (int i=0;i<=SunfallFire.Sectors;i++)
             {
-                float u = i / 14f, a = (j + u * .98f) * Mathf.PI / 8f;
-                float bell = Mathf.Sin(Mathf.PI * u);
-                Vector3 outwards = _right * Mathf.Cos(a) + _forward * Mathf.Sin(a);
-                Vector3 at = floor + outwards * (radius - .09f + .045f * Mathf.Sin(a * 29f));
-                Pair(i == 0, at, outwards * (.18f + .17f * fire.Pulse) * bell, u * 4f, heat, j);
+                Vector3 half=fire.Ray(i)*(.5f*fire.Reach(i));
+                Pair(i==0,floor+half,half,i*12f/SunfallFire.Sectors,heat,-3f);
+            }
+            for(int k=0;k<23;k++)
+            {
+                int sector=k*SunfallFire.Sectors/23;
+                Vector3 d=fire.Ray(sector), side=Vector3.Cross(d,Vector3.up);
+                float length=fire.Reach(sector);
+                float surge=Mathf.Repeat(age/.55f+k*.07f,1);
+                for(int j=0;j<=16;j++)
+                {
+                    float u=j/16f;
+                    float flash=Mathf.Max(0,1f-Mathf.Abs(surge-u)*4f);
+                    float width=(.031f+.047f*length+.12f*flash)*(1f-u*u);
+                    float bend=Mathf.Sin(u*10+k*4)*.16f+Mathf.Sin(j*3.7f+k)*.055f;
+                    Vector3 at=floor+d*(length*u)+side*bend*(4*u*(1-u))+Vector3.up*.021f;
+                    Pair(j==0,at,side*width,u*5f,heat*(.69f+.38f*flash),-2f);
+                }
             }
             for (int j = 0; j < 54; j++)
             {
                 var spark = _sparks[j];
                 float a = j * 2.39996f;
                 Vector3 radial = _right * Mathf.Cos(a) + _forward * Mathf.Sin(a);
-                float r = (j % 3 == 0 ? .91f : .15f + spark.Life * .65f) * radius;
+                float reach = fire.Reach(radial);
+                if (reach < .25f) continue;
+                float r = (j % 3 == 0 ? .91f : .15f + spark.Life * .65f) * reach;
                 Vector3 root = floor + radial * r;
-                float size = (.36f + spark.Size * 5f + fire.Pulse * .3f) * heat;
+                float bloom = Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.5f,3.86f,reach));
+                float size = (.18f+spark.Size*4f+bloom*(.74f+fire.Pulse*.75f)) * heat;
                 float phase = j + age * 9f;
                 for (int i = 0; i <= 8; i++)
                 {
                     float u = i / 8f;
                     Vector3 p = root + Vector3.up * (u * size * (.82f + .27f * Mathf.Sin(phase)));
-                    p += radial * (.17f * u) + across * (.14f * u * Mathf.Sin(phase - u * 5f));
+                    p += Vector3.Cross(Vector3.up,radial) * (.44f*u*u*bloom) + across * (.14f * u * Mathf.Sin(phase - u * 5f));
                     Pair(i == 0, p, across * (size * (.42f - .41f * u)), 3f * u, heat * (1.1f - u * .43f), j);
                 }
                 float life = Mathf.Repeat(age * .92f + j * .373f, 1f);

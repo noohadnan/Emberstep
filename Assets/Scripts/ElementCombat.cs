@@ -370,7 +370,7 @@ namespace Emberstep
             if (result == StrikeResult.Hit)
             {
                 if (CastElement == Element.Earth) StaggerTarget(target,1.38f);
-                if (CastElement == Element.Fire && _pulse > 0) StaggerTarget(target,1.02f);
+                if (CastElement == Element.Fire) Fire.ApplyBurn(target);
                 if (CastElement == Element.Lightning && (_pulse == 1 || _pulse == 5))
                     StaggerTarget(target, _pulse == 1 ? .59f : .92f);
             }

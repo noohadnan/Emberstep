@@ -42,6 +42,19 @@ Shader "Emberstep/Sunfall"
             {
                 float4 uv = i.uv;
                 float alpha = saturate(uv.z);
+                // Cool crust with winding, pulsing hot seams on the actual burn footprint.
+                if (uv.w < -2.5)
+                {
+                    float r = saturate(uv.y*.5+.5);
+                    float2 p = float2(uv.x,r*6);
+                    float ash = noise(p*3.7)+noise(p*14)*.39;
+                    float channel = abs(noise(p*1.7 + ash*.55)-.5);
+                    float lava = 1-smoothstep(.015,.107,channel);
+                    float flare = .5+.5*cos(r*12-_Time.y*11.42);
+                    float a = alpha*(1-smoothstep(.8,1,r+.12*(ash-.61)));
+                    half3 c = half3(.072,.022,.021)*ash+half3(1.22,.14,.008)*lava*(.32+.68*flare);
+                    return half4(c*a,a);
+                }
                 // Narrow incandescent seam inside the flame, with an antialiased edge.
                 if (uv.w < -1.5)
                 {

@@ -64,7 +64,7 @@ namespace Emberstep
                 float a = k * Mathf.PI + age * 3.8f - u * 3.12f;
                 Vector3 radial = Radial(a);
                 float height = (.34f + .67f * fire.Pulse) * (1f - u);
-                Vector3 p = fire.Center + radial * (fire.Radius - .18f * u) + Up * height;
+                Vector3 p = fire.Center + radial * (Mathf.Max(0,fire.Reach(radial) - .18f * u)) + Up * height;
                 Pair(j==0, p, (Up - radial * .53f) * height, u * 12, 2, k, Color.white, strength);
             }
         }

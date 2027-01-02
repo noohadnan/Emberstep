@@ -63,7 +63,7 @@ namespace Emberstep
             bool cast = _hero.CastAge < _hero.CastLife;
             bool rush = _hero.FlashAge < _hero.FlashCharge + .51f;
             bool pyre = _hero.Fire.Burning && _hero.Fire.Empowered;
-            bool impact = _hero.Channeling || _hero.Snared != null || _hero.Kindled != null || pyre;
+            bool impact = _hero.Fire.Burns.Count > 0 || _hero.Channeling || _hero.Snared != null || _hero.Kindled != null || pyre;
             if ((!cast && !rush && !impact) || !_hero.isActiveAndEnabled || GameLoop.Instance?.State != RunState.Running)
             {
                 _renderer.enabled = false;
@@ -85,14 +85,25 @@ namespace Emberstep
                 }
             }
             if (pyre) Furnace(_hero.Fire);
-            if (_hero.Kindled != null)
+            var burns = _hero.Fire.Burns;
+            for (int i=0;i<burns.Count;i++)
             {
-                for (int j = 0; j < 22; j++)
+                var target = burns[i].Target;
+                if (!target.CanBeStruck) continue;
+                Vector3 basePoint = target.Body.position;
+                bool marked = _hero.Kindled == target.Body;
+                for (int j=0;j<12;j++)
                 {
-                    float u = Mathf.Repeat(Time.time * 1.36f + Hash(j), 1);
-                    Vector3 d = Radial(j * 2.4f + u * 2);
-                    Vector3 p = _hero.Kindled.position + Up * (u * 1.56f) + d * (.38f + u * .23f);
-                    Streak(p, p + Up * .17f + Vector3.Cross(d,Up) * .084f, .065f, Gold, 1f-u);
+                    float u = Mathf.Repeat(Time.time * 1.63f + Hash(j),1);
+                    Vector3 d = Radial(j*2.4f + u*2);
+                    Vector3 p = basePoint + Up*(.12f+u*1.25f) + d*(.28f + .16f*u);
+                    Streak(p, p + Up*.19f + Vector3.Cross(d,Up)*.084f,.064f,Gold,1f-u);
+                    if (j>=6) continue;
+                    float height = (marked ? .65f : .43f) * (1f-.48f*u);
+                    Vector3 side = Vector3.Cross(_view,Up).normalized;
+                    Pair(true,p,side*.14f,0,2,j,Color.white,.84f*(1-u));
+                    Pair(false,p+Up*height*.48f+d*.09f,side*.1f,.54f,2,j,Color.white,.91f*(1-u));
+                    Pair(false,p+Up*height,Vector3.zero,1f,2,j,Color.white,0f);
                 }
             }
             if (_hero.Snared != null) Binding();

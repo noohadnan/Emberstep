@@ -221,8 +221,9 @@ namespace Emberstep
                 {
                     Landed = true;
                     Vector3 point = Victim.position + Vector3.up * 0.12f;
-                    _hero.Fire.Ignite(Victim.position, _kindled);
-                    _hero.Land(Finisher, _target, point, Vector3.down);
+                    _hero.Fire.Ignite(Victim.position, _kindled, Direction);
+                    if (_hero.Land(Finisher, _target, point, Vector3.down) == StrikeResult.Hit)
+                        _hero.Fire.ApplyBurn(_target);
                     FeelAndVfxManager.Instance?.SunfallImpact(point, false);
                     AudioSynthManager.Instance?.PlayHeavyGroundImpact();
                 }
