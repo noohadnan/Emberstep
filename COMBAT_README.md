@@ -2,6 +2,20 @@
 
 Open the Emberstep folder in VS Code. Read AGENTS.md before changing the game. Use Unity 6000.7.1f1 and Assets/GameDev.unity. Keep the generated scene intact.
 
+## Sunfall camera and lightning audio
+
+| Commit | Scope |
+|---|---|
+| 2c7fe2d, 9858a40, 969e5e0 | Element effects, waves, queued strikes and prompts |
+| 9c1eee9 | Stuns, town interactions, free casts and twin cuts |
+| 6566c23 | Sunfall shoulder passes and flame trails |
+| 20f0371 | Wider fire camera and downward lead for the slam |
+| 8bf2724 | Lightning timing, reflections and overlapping sound levels |
+
+In CameraTargetProxy3D, Sunfall eases to a 61 degree field of view and a 5.8 m base aerial radius. The camera tracks the pair and leads the fall. Keep wall checks enabled. The plaza Play Mode run kept the hero and post within the viewport for all 446 measured airborne frames across the four weapons with queued returns. Check close walls and low roofs separately.
+
+In AudioSynthManager.PlayLightning, Stormstep uses the long clap on passes one and eight. The last pass plays at 0.84 pitch. Discharge avoids stacking another long roll over a live one. ElementAudio reserves two voices for the tails. StoneStorm shapes the crack and low-pass reflections. All sounds run locally. Play Mode registered all eight passes with E active. The final levels were checked offline against the captured cue timing.
+
 ## Review the branch
 
 The local branch `combat-flow` starts at `b014a2c` on main. Nothing has been pushed. The first four commits capture the earlier work. Compare against `3f52cbf` to isolate the newer movement and contact changes. Read in order because the runtime uses the preceding assets and inputs.
@@ -53,7 +67,7 @@ Review this pass with `git diff --stat 22e97e5..HEAD`. See the [controls guide](
 | a0fd111 | Riptide, Ice Bloom, Rift Crush, Pyre Coil and Sunfall synergy |
 | 3b492fe | Camera tracking, move names and second-input prompts |
 
-**Inputs and damage.** The action named Sunfall is the shared R binding. `ElementCombat.cs` handles E, recasts, binding and Stormstep. `ElementRitual.cs` owns the two sword-free casts. It moves the hero and duelist through their controllers while the practice post returns to its anchor. The shelf under the player has a temporary collider. The cracks, perimeter stones and orbiting fragments are visual effects. Reset and disable must release every held target and restore both weapon pivots. Water and earth require a visible target within 11 m. A missed acquisition leaves R ready.
+**Inputs and damage.** The action named Sunfall is the shared R binding. `ElementCombat.cs` handles E, recasts, binding and Stormstep. `ElementRitual.cs` owns the two sword-free casts. It moves the hero and duelist through their controllers while the practice post returns to its anchor. The shelf under the player has a temporary collider. The cracks, perimeter stones and orbiting fragments are visual effects. Reset and disable must release every held target and restore both weapon pivots. Water and earth also cast into open ground. TownImpact tracks civilian and loose prop damage separately from duel locks and scoring.
 
 **Animation and rendering.** Gather and CastHand in HeroPose use the same clock as CameraTargetProxy3D and ElementSurfaces. The latter shares the mesh with ElementEffects. Keep the two shader assets in Resources. SunfallCombo handles only fire. Its launcher checks the target of Pyre Coil and passes the result to SunfallFire on landing. The fire ring and damage share a radius. Keep the Flash exclusion in BladeSweep to avoid double damage.
 
@@ -90,12 +104,12 @@ All scripts below live in Assets/Scripts. Preserve the order of input, motor, po
 
 The C# scripts compiled against the project references. Temporary offline checks covered 100 gesture scenarios across four weapons at 15, 30, 60, 120 and 240 FPS. They used simulated mouse and clock input. Baked attack paths passed 1,200 near-contact cases against a stationary approximation of a fighter, including 400 at close range. The distant controls produced no hits. All 15 selected attack clip names have two takes in moves.bytes. The temporary harnesses are outside Git.
 
-The batch editor exited with code 199 when it could not connect to Unity Licensing. Live hand placement, blocked strokes, moving targets, camera motion and the final Sunfall tuning still need a Play Mode pass. Use the regular licensed Editor. Run these checks with each weapon and exit Play Mode afterward.
+The batch editor exited with code 199 when it could not connect to Unity Licensing. Check hand placement, blocked strokes, moving targets and tight spaces in Play Mode. Use the regular licensed Editor. Run these checks with each weapon and exit Play Mode afterward.
 
-1. Tap left for the normal chain. Hold left, drag across, then reverse late. Check for one impact per blade and no snap to idle. With twins, click right during the hold and compare crossed and parallel paths.
+1. Tap left for the normal chain. Hold left, drag across, then reverse late. Check for one impact per blade and no snap to idle. With twins, click right during the hold and compare single and crossed paths.
 2. Lock on, circle in both directions and cut. Check feet, elbow bends, the camera at close range and the ability to back away without an automatic step inward.
 3. Sidestep into a light attack. Double-tap dodge into a roll, then attack near the end. Check that the new attack has no leftover invulnerability.
-4. Draw a guard and wait for the opening. Strike a wall, a loose prop and the dummy. A wall should stop the cursor cut, a prop should rock and the dummy should score. Townsfolk remain scenery.
+4. Draw a guard and wait for the opening. Strike a wall, a loose prop and the dummy. A wall should stop the cursor cut, a prop should rock and the dummy should score. Freeze a civilian with E twice, check that score stays unchanged and reset to release them.
 5. Swipe into a pale glint. Check that the blades meet, the parry scores once and a red attack still requires a dodge. Repeat while strafing.
 6. Use R on a clean opening and a raised guard. Check launch, chase, slam, fire damage, stepping out of the fire and resetting mid-burn. Watch for camera clipping near a wall.
 7. Inspect the Console without clearing existing entries. With Unity CLI connected, check the telemetry registry and the last session using the commands in AGENTS.md.

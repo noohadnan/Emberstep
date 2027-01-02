@@ -40,7 +40,7 @@ You don't need Blender, Python or any AI model to play or to change the game's c
 | Jump, and start the game | Space | A |
 | Light attack | Tap left mouse or press J | X |
 | Steer the blade | Hold left mouse and drag | |
-| Twin blades, toggle parallel / mirrored | Click right while holding left | |
+| Twin blades, toggle single / cross-cut | Click right while holding left | |
 | Heavy attack | K | Y |
 | Guard (press just in time to parry) | Right click or L | LB |
 | Dodge (press again to roll) | Left Shift or C | B or left stick press |
@@ -63,7 +63,7 @@ Hold left to take control of the weapon. The camera stays steady while you drag.
 
 A short step carries the edge into reach. Back away to give up the step. A raised guard or solid wall knocks a steered cut back. Try drawing out the duelist's guard with one stroke, then changing direction as it drops.
 
-Twin blades start parallel on each new hold. Click right while holding left to mirror the other hand. Drag left to cross the blades, right to spread them, and click right again to return to parallel cuts. Either blade can parry. Right-click alone still guards.
+Twin blades use one hand per swipe while the other stays in guard. Swipe left to cut with the right blade or right to cut with the left. Vertical swipes alternate hands. Click right while holding left to toggle a two-blade cross-cut for the next swipe. Releasing left resets the mode. A parry can use both blades. Right-click alone still guards.
 
 Swipe toward a pale glint to counter. The weapon moves into the path of the incoming blade for a brief catch. Holding still gives no protection. Dodge red attacks with Shift. You can strafe, back away or dodge during normal swings. Armored moves and plunges still commit you to the attack.
 
@@ -74,21 +74,23 @@ Press **V** to cycle elements independently of your weapon. The top-left HUD sho
 | Element | E support | R ultimate |
 |---|---|---|
 | Fire | **Pyre Coil** winds two flames toward the target. The streams hit on the way in and explode where they meet. | **Sunfall** leaves a shrinking fire zone for 3.2 seconds. Staying inside for all five pulses adds 19 damage. Hit a smouldering target with the launcher within 2.5 seconds of Pyre Coil detonating to widen the flames and raise that total to 34. Look for **SUNFALL +**. |
-| Water | **Riptide** wraps the first opponent hit and restores 16 guard. Tap **E** again to freeze them for 1.95 seconds. You can queue this while the water travels. | **Ice Bloom** draws enemies into a waterspout, encases them in ice and shatters it. Restores up to 22 health. A frozen target takes 20 extra damage. |
+| Water | **Riptide** wraps the first person or practice post it reaches. Combat targets restore 16 guard. Tap **E** again to freeze them for 1.95 seconds. You can queue this while the water travels. | **Tidal Break** sweeps a breaking wave forward and crashes down in ice. Catching a combat target restores up to 22 health. A frozen target takes 20 extra damage. |
 | Earth | **Rampart** raises a solid wall for 4.5 seconds. Press **E** again to drive it forward. Leave room between you and the opponent for it to rise. | **Rift Crush** raises the ground beneath you and draws nearby enemies and debris into a falling mass of rock. Absorbs a nearby raised wall for 20 extra damage. Refills guard. |
 | Lightning | **Discharge** surrounds you with five pulses over 2.1 seconds. Stay within 3.65 m to hit. | **Stormstep** dashes past a target. Press **R** again for up to eight passes. The eighth strike hits harder. |
 
-**Water and earth.** Face a target within 11 m or lock on with Tab. Cast **R** on the ground. At the on-screen prompt, tap **R**, **left mouse** or **J** to finish early for 14 bonus damage. The move finishes automatically if you wait. Try **E → E → R** for water or **E → R** for earth. A second earth **E** launches the wall, so choose between pushing it and feeding it into the ultimate.
+**Free aim.** Release Tab lock and face down a street to cast without a duel. Civilians can take damage, freeze and fall. Loose market goods and practice props can break. Both recover after five seconds or on reset. They give no score or Ember. Buildings and shared scenery colliders stay in place.
 
-**Fire.** Use R on the ground to rush up to eight metres toward a locked target or an enemy ahead. A clean opening hit launches them into the weapon combo below. A guard stops the launch. Tap **left mouse or J** to queue a return cut at the next airborne hit. Each connected return adds 12 damage to the base 85. The greatsword has two opportunities, the other weapons allow up to three. A single tap queues one cut. The original combo still plays if you leave the mouse alone.
+**Water and earth.** Cast **R** from the ground. Aim at a target within 11 m or cast into open space. At the on-screen prompt, tap **R**, **left mouse** or **J** to finish early for 14 bonus damage. The move finishes automatically if you wait. Try **E → E → R** for water or **E → R** for earth. A second earth **E** launches the wall, so choose between pushing it and feeding it into the ultimate.
+
+**Fire.** Use R on the ground to rush up to eight metres toward a locked target or an enemy ahead. A clean opening hit launches them into the weapon combo below. A guard stops the launch. Tap **R**, **left mouse** or **J** to queue another pass through the target at the next airborne hit. A missed launcher leaves fire where the dash ends. Each connected return adds 12 damage to the base 85. The greatsword has two opportunities, the other weapons allow up to three. A single tap queues one cut. The original combo still plays if you leave the mouse alone.
 
 **Lightning.** Lock on, use **E**, then tap **R**. Each dash started during Discharge gains 5 damage. Press R during a dash to queue the next, or within 0.92 seconds of the pass ending. Hold A or D to pick a side. Click during a dash to follow with your weapon's light attack. The ultimate cooldown runs for six seconds from the most recent cast. Switching elements ends the lightning chain.
 
 | Weapon | Aerial follow-up |
 |---|---|
-| Greatsword | Rising cleave, forward flip and overhead strike |
+| Greatsword | Rising cleave, return dash and overhead strike |
 | Katana | Draw cut past the shoulder, reverse cut and diagonal dive |
-| Twin blades | Four alternating cuts around the target and a crossing finish |
+| Twin blades | Four alternating passes through the target and a crossing finish |
 | Naginata | Spinning sweep, straight thrust and downward plunge |
 
 See the [combat handoff](COMBAT_README.md) for the commit map, tuning notes and playtest checklist.
