@@ -34,6 +34,7 @@ Shader "Emberstep/VibrancySkybox"
                 half4 _SunColor;
                 float4 _SunDir;
             CBUFFER_END
+            float4 _SunfallLight;
 
             Varyings vert(Attributes IN)
             {
@@ -66,6 +67,7 @@ Shader "Emberstep/VibrancySkybox"
                 col += _SunColor.rgb * pow(sunDot, 24.0) * 0.35;
                 col += _SunColor.rgb * smoothstep(0.996, 0.999, sunDot) * 0.45;
 
+                col *= lerp(half3(1,1,1), half3(.23,.16,.32), _SunfallLight.w);
                 return half4(col, 1.0);
             }
             ENDHLSL

@@ -6,6 +6,7 @@ Shader "Emberstep/CourtyardToon"
         [MainTexture] _BaseMap ("Painted Texture", 2D) = "white" {}
         _ShadowTint ("Shadow Tint", Color) = (0.28, 0.20, 0.36, 1)
         _RimColor ("Rim Color", Color) = (1.0, 0.90, 0.82, 1)
+        _SteelGlint ("Polished Steel", Range(0, 1)) = 0
         _RimStrength ("Rim Strength", Range(0, 1)) = 0.28
         _RimPower ("Rim Power", Range(1, 8)) = 3.5
         _RimTrueEdge ("Rim Only On Real Edges (moving cloth)", Range(0, 1)) = 0
@@ -76,6 +77,7 @@ Shader "Emberstep/CourtyardToon"
             float _LayerScale;
             half  _LayerAmount;
             half  _LayerVertex;
+            half  _SteelGlint;
             half  _RimStrength;
             half  _RimPower;
             half  _RimTrueEdge;
@@ -91,6 +93,9 @@ Shader "Emberstep/CourtyardToon"
             float4 _JointB;
             float _JointTwist;
         CBUFFER_END
+
+        // XYZ is the current centre of the flame. W is zero outside Sunfall.
+        float4 _SunfallLight;
 
         float2 Turn(float2 v, float angle) { float s, c; sincos(angle, s, c); return float2(c * v.x + s * v.y, c * v.y - s * v.x); }
 
@@ -272,15 +277,39 @@ Shader "Emberstep/CourtyardToon"
                 }
                 #endif
 
-                half fresnel = smoothstep(0.32, 0.42, pow(1.0 - saturate(dot(N, V)), _RimPower));
+                // Filter thin ink rims over the pixel footprint to reduce shimmer during fast turns.
+                half edge = pow(1.0 - saturate(dot(N, V)), _RimPower);
+                half aa = clamp(fwidth(edge) * 0.5, 0.05, 0.2);
+                half fresnel = smoothstep(0.37 - aa, 0.37 + aa, edge);
                 // Folded cloth can carry a normal that points away from the eye in the middle of a face: that is no edge
                 half facing = abs(dot(normalize(cross(ddx(IN.positionWS), ddy(IN.positionWS))), V));
                 fresnel *= 1.0 - _RimTrueEdge * smoothstep(0.30, 0.50, facing);
                 color += _RimColor.rgb * fresnel * _RimStrength * saturate(bandMid * shadow + 0.35);
 
+                // A narrow reflected sky band crosses polished faces as the wrist rolls.
+                if (_SteelGlint > 0.0)
+                {
+                    float3 reflected = reflect(-V, N);
+                    half stripe = abs(dot(reflected, float3(0.38, 0.89, -0.25)) - 0.52);
+                    half width = min(0.07, fwidth(stripe));
+                    half glint = 1.0 - smoothstep(0.025, 0.09 + width, stripe);
+                    color += _SteelGlint * (0.45 + 0.55 * shadow) * glint * half3(0.85, 0.94, 1.0);
+                }
+
                 color += _EmissionColor.rgb * lerp(half3(1, 1, 1), tex.rgb * tex.rgb, _EmissionFromMap);
 
                 color = MixFog(color, IN.uvFog.z);
+                if (_SunfallLight.w > 0.001)
+                {
+                    float3 offset = _SunfallLight.xyz - IN.positionWS;
+                    float d2 = dot(offset, offset);
+                    float facingFire = saturate(dot(N, offset * rsqrt(d2 + 0.01)) * 0.75 + 0.25);
+                    half amount = _SunfallLight.w;
+                    color *= lerp(half3(1,1,1), half3(.32,.21,.34), amount);
+                    half falloff = saturate(1 - d2 * .025) / (1 + .55 * d2);
+                    color += (albedo * 1.6 + .14) * half3(2.6,.55,.055) * amount * falloff * facingFire;
+                    color += half3(1,.25,.015) * amount * falloff * pow(1-saturate(dot(N,V)),3) * 1.5;
+                }
                 return half4(color, 1.0);
             }
             ENDHLSL
