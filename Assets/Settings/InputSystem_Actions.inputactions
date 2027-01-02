@@ -105,6 +105,15 @@
                     "initialStateCheck": false
                 },
                 {
+                    "name": "Sunfall",
+                    "type": "Button",
+                    "id": "d9f39e79-65f1-4779-b8af-38651a354715",
+                    "expectedControlType": "Button",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": false
+                },
+                {
                     "name": "WeaponArt",
                     "type": "Button",
                     "id": "bb9ecc6c-aace-4c78-9399-e40997ad0178",
@@ -617,6 +626,17 @@
                     "processors": "",
                     "groups": "Gamepad",
                     "action": "LockOn",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "6390dcf8-97c3-4b56-9713-c2e53d03ebbe",
+                    "path": "<Keyboard>/r",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "Keyboard&Mouse",
+                    "action": "Sunfall",
                     "isComposite": false,
                     "isPartOfComposite": false
                 },

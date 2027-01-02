@@ -67,6 +67,7 @@ namespace Emberstep
                 GameLoop.Instance.DuelStarted += OnDuelStarted;
                 GameLoop.Instance.DuelEnded += OnDuelEnded;
                 GameLoop.Instance.WeaponChanged += OnWeaponChanged;
+                GameLoop.Instance.Moment += OnMoment;
                 if (GameLoop.Instance.State == RunState.Ready)
                     OpenTitle();
             }
@@ -80,6 +81,7 @@ namespace Emberstep
                 GameLoop.Instance.DuelStarted -= OnDuelStarted;
                 GameLoop.Instance.DuelEnded -= OnDuelEnded;
                 GameLoop.Instance.WeaponChanged -= OnWeaponChanged;
+                GameLoop.Instance.Moment -= OnMoment;
             }
 
             // LIFO teardown of any open gameplay/screen frames on scene reload (never exit session here)
@@ -164,6 +166,11 @@ namespace Emberstep
             if (!_duelOpen) return;
             _duelOpen = false;
             Events.ExitPhase(outcome);
+        }
+
+        void OnMoment(CombatMoment moment, Vector3 point)
+        {
+            if (moment == CombatMoment.Sunfall) Events.SendPowerupUsed("ability_sunfall", "combat");
         }
 
         void OnWeaponChanged(Weapon weapon) => Events.SendSelectionChanged("weapon", weapon.TelemetryId);
