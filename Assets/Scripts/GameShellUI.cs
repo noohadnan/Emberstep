@@ -37,8 +37,8 @@ namespace Emberstep
         static readonly string[] Elements = { "FIRE", "WATER", "EARTH", "LIGHTNING" };
         static readonly string[] Supports = { "PYRE COIL", "RIPTIDE", "RAMPART", "DISCHARGE" };
         static readonly string[] Ultimates = { "SUNFALL", "TIDAL BREAK", "RIFT CRUSH", "STORMSTEP" };
-        static readonly Color[] Accents = { new Color(1f,.61f,.27f), new Color(.39f,.91f,1f),
-            new Color(.95f,.79f,.51f), new Color(.69f,.81f,1f) };
+        static readonly Color[] Accents = { Palette.UiFire, Palette.UiWater, Palette.UiEarth, Palette.UiLightning };
+        static readonly string TownDamageHex = ColorUtility.ToHtmlStringRGB(Palette.UiTownDamage);
         TextMeshProUGUI _vault, _legend, _flaskText, _artText, _foeName, _callout;
         GameObject _foeBar;
         readonly Image[] _weaponSlots = new Image[Armory.All.Length];
@@ -133,16 +133,17 @@ namespace Emberstep
             if (item == null)
             {
                 item = _townBars[slot] = new TownBar();
-                item.Panel = (RectTransform)CreatePanel("Town health",_hudPanel.transform,
-                    Vector2.zero,Vector2.zero,new Vector2(148,42),Palette.UiPanelElevated);
-                item.Label = CreateText("Loss",item.Panel,"",19,FontStyles.Bold,Color.white,TextAlignmentOptions.Center);
-                Place(item.Label.rectTransform,new Vector2(0,5),new Vector2(146,28));
-                item.Fill = CreateBar("Health",item.Panel,new Vector2(0,-11),new Vector2(139,10),new Color(1,.34f,.21f));
+                item.Panel = (RectTransform)CreatePanel("Town health", _hudPanel.transform,
+                    Vector2.zero, Vector2.zero, new Vector2(148, 42), Palette.UiPanelElevated);
+                item.Label = CreateText("Loss", item.Panel, "", 19, FontStyles.Bold, Palette.SpriteNeutral, TextAlignmentOptions.Center);
+                Place(item.Label.rectTransform, new Vector2(0, 5), new Vector2(146, 28));
+                item.Fill = CreateBar("Health", item.Panel, new Vector2(0, -11), new Vector2(139, 10), Palette.UiTownHealth);
             }
             item.Target = target;
-            item.Label.text = target.Down ? $"<color=#ffb489>-{damage}   DOWN</color>" :
-                $"<color=#ffb489>-{damage}</color>    {target.Health} / {target.Maximum}";
-            item.Fill.fillAmount = target.Health/(float)target.Maximum;
+            item.Label.text = target.Down
+                ? $"<color=#{TownDamageHex}>-{damage}   DOWN</color>"
+                : $"<color=#{TownDamageHex}>-{damage}</color>    {target.Health} / {target.Maximum}";
+            item.Fill.fillAmount = target.Health / (float)target.Maximum;
             item.Until = Time.time + (target.Down ? .95f : 3.6f);
         }
 
@@ -221,7 +222,7 @@ namespace Emberstep
             _nature.color = accent;
             _support.text = hero.WallRaised ? "E   PUSH WALL" : hero.CanFreeze ? $"E   FREEZE   {hero.BindLeft:F1}s" : "E   " + Supports[element] +
                 (hero.SupportWait > 0f ? $"   {Mathf.CeilToInt(hero.SupportWait)}s" : "");
-            _support.color = hero.WallRaised ? Accents[2] : hero.CanFreeze ? accent : hero.SupportWait > 0f ? Palette.UiTextSecondary : accent;
+            _support.color = hero.WallRaised ? Palette.UiEarth : hero.CanFreeze ? accent : hero.SupportWait > 0f ? Palette.UiTextSecondary : accent;
             _vault.text = "R   " + (hero.Nature == Element.Fire && hero.Kindled != null ? "SUNFALL +" : Ultimates[element]) + (hero.CanChain || hero.Flashing ? $"   {hero.Flashes}/8"
                 : hero.VaultWait > 0f ? $"   {Mathf.CeilToInt(hero.VaultWait)}s" : "");
             _vault.color = hero.VaultWait > 0f && !hero.CanChain ? Palette.UiTextSecondary : accent;
@@ -474,7 +475,7 @@ namespace Emberstep
             hint.anchoredPosition = new Vector2(0f, 115f);
             hint.sizeDelta = new Vector2(800f, 44f);
             _strikeHint.outlineWidth = .24f;
-            _strikeHint.outlineColor = new Color32(12, 18, 28, 235);
+            _strikeHint.outlineColor = Palette.UiStrikeOutline;
             _strikeHint.gameObject.SetActive(false);
             _hudVisibility = _hudPanel.AddComponent<CanvasGroup>();
             BuildVitals(_hudPanel.transform);

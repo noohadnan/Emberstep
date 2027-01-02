@@ -78,6 +78,13 @@ namespace Emberstep
         public static readonly Color UiTextPrimary = Hex("#FAF2EA");
         public static readonly Color UiTextSecondary = Hex("#C7BCD9");
         public static readonly Color UiAccent = Hex("#F2B54A");
+        public static readonly Color UiFire = Hex("#FF9C45");
+        public static readonly Color UiWater = Hex("#63E8FF");
+        public static readonly Color UiEarth = Hex("#F2C982");
+        public static readonly Color UiLightning = Hex("#B0CFFF");
+        public static readonly Color UiTownHealth = Hex("#FF5736");
+        public static readonly Color UiTownDamage = Hex("#FFB489");
+        public static readonly Color UiStrikeOutline = Hex("#0C121CEB");
         public static readonly Color SpriteNeutral = Hex("#FFFFFF");
 
         public static Color WithAlpha(Color color, float alpha)
