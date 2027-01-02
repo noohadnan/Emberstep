@@ -33,7 +33,7 @@ namespace Emberstep
         SafeAreaFitter _safeAreaFitter;
 
         Image _healthFill, _guardFill, _emberFill, _foeHealthFill, _foeGuardFill;
-        TextMeshProUGUI _flaskText, _artText, _foeName, _callout;
+        TextMeshProUGUI _vault, _legend, _flaskText, _artText, _foeName, _callout;
         GameObject _foeBar;
         readonly Image[] _weaponSlots = new Image[Armory.All.Length];
         SpriteRenderer _lockMark;
@@ -42,7 +42,7 @@ namespace Emberstep
 
         GameObject _compassBar;
         TextMeshProUGUI _compassText;
-        CanvasGroup _districtToastGroup;
+        CanvasGroup _districtToastGroup, _hudVisibility;
         TextMeshProUGUI _districtToastTitle;
         TextMeshProUGUI _districtToastSub;
         string _currentDistrict = "";
@@ -121,7 +121,7 @@ namespace Emberstep
             Transform mark = live ? hero.LockTarget : null;
             if (_lockMark != null)
             {
-                _lockMark.enabled = mark != null;
+                _lockMark.enabled = mark != null && hero.CurrentMove?.Sunfall != true;
                 var cam = Camera.main;
                 if (mark != null && cam != null)
                 {
@@ -131,12 +131,26 @@ namespace Emberstep
             }
             if (!live) return;
 
+            bool cinematic = hero.CurrentMove?.Sunfall == true;
+            _hudVisibility.alpha = Mathf.MoveTowards(_hudVisibility.alpha, cinematic ? 0f : 1f, Time.unscaledDeltaTime * 6f);
+            _hudVisibility.blocksRaycasts = _hudVisibility.alpha > 0.5f;
             Slide(_healthFill, hero.HealthFraction);
             Slide(_guardFill, hero.GuardFraction);
             Slide(_emberFill, hero.EmberFraction);
             _emberFill.color = hero.EmberFraction >= hero.ArtCostFraction ? Palette.SlashHeavyCore : Palette.RoofGoldDark;
             _flaskText.text = $"FLASKS  {hero.Flasks}";
             _artText.text = hero.Weapon.ArtName;
+            _vault.text = hero.VaultWait > 0f ? $"R   SUNFALL   {Mathf.CeilToInt(hero.VaultWait)}s" : "R   SUNFALL";
+            _vault.color = hero.VaultWait > 0f ? Palette.UiTextSecondary : Palette.LanternCore;
+            _legend.text = GameLoop.Instance.Duelist is Duelist3D incoming && incoming.CanCounter
+                ? "SWIPE WITH LEFT MOUSE TO PARRY    /    RMB GUARD    /    SHIFT DODGE"
+                : !hero.Steering
+                ? "WASD MOVE   /   SPACE JUMP   /   J OR TAP LMB LIGHT   /   DRAG LMB STEER   /   K HEAVY   /   L OR RMB GUARD   /   SHIFT DODGE   /   TAB LOCK   /   F ART   /   H HEAL   /   1-4 OR Q WEAPON"
+                : hero.Weapon.Dual
+                    ? hero.Blade.Crossed
+                        ? "MIRRORED   /   DRAG LEFT TO CROSS, RIGHT TO OPEN   /   RMB PARALLEL   /   SWIPE ON THE PALE GLINT TO PARRY   /   SHIFT DODGE"
+                        : "PARALLEL   /   RMB MIRROR BLADES   /   SWIPE ON THE PALE GLINT TO PARRY   /   SHIFT DODGE"
+                    : "DRAG TO CUT   /   SWIPE ON THE PALE GLINT TO PARRY   /   SHIFT DODGE RED ATTACKS   /   RELEASE TO LOOK";
             for (int i = 0; i < _weaponSlots.Length; i++)
                 _weaponSlots[i].color = Armory.All[i] == hero.Weapon ? Palette.RoofRedDark : Palette.WithAlpha(Palette.UiPanelElevated, 0.80f);
 
@@ -222,6 +236,7 @@ namespace Emberstep
         {
             switch (moment)
             {
+                case CombatMoment.Parry: Call("PARRY", Palette.LanternCore, 0.52f); break;
                 case CombatMoment.Peril: Call("DODGE", Palette.RoofRedLight); break;
                 case CombatMoment.GuardBreak:
                     var foe = GameLoop.Instance.Duelist;
@@ -356,6 +371,7 @@ namespace Emberstep
         {
             _hudPanel = CreateRect("HudPanel", parent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
+            _hudVisibility = _hudPanel.AddComponent<CanvasGroup>();
             BuildVitals(_hudPanel.transform);
 
             // Combat readout card under the top-right buttons
@@ -399,9 +415,12 @@ namespace Emberstep
             cbImg.color = Palette.WithAlpha(Palette.UiPanel, 0.78f);
             cbImg.raycastTarget = false;
 
-            var legend = CreateText("LegendText", controlsBar.transform, "WASD MOVE  ·  MOUSE LOOK  ·  SPACE JUMP  ·  J / LMB LIGHT  ·  K HEAVY  ·  L / RMB GUARD/PARRY  ·  SHIFT DODGE  ·  TAB LOCK ON  ·  F ART  ·  H HEAL  ·  1-4 / Q WEAPON", 16, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
-            legend.rectTransform.anchorMin = Vector2.zero; legend.rectTransform.anchorMax = Vector2.one;
-            legend.rectTransform.offsetMin = Vector2.zero; legend.rectTransform.offsetMax = Vector2.zero;
+            _legend = CreateText("LegendText", controlsBar.transform, "", 16, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            _legend.enableAutoSizing = true;
+            _legend.fontSizeMin = 12;
+            _legend.fontSizeMax = 16;
+            _legend.rectTransform.anchorMin = Vector2.zero; _legend.rectTransform.anchorMax = Vector2.one;
+            _legend.rectTransform.offsetMin = Vector2.zero; _legend.rectTransform.offsetMax = Vector2.zero;
 
             // Top-right Reset + Pause buttons (always visible on desktop & mobile)
             var resetBtn = CreateStyledButton("ResetButton", _hudPanel.transform, "RESET", new Vector2(1f, 1f), new Vector2(126f, 52f), Palette.UiPanelElevated, Palette.UiTextPrimary);
@@ -432,6 +451,8 @@ namespace Emberstep
             _emberFill = CreateBar("Ember", card, new Vector2(-88f, 14f), new Vector2(220f, 14f), Palette.SlashHeavyCore);
             _artText = CreateText("ArtText", card, "", 15, FontStyles.Bold, Palette.UiTextSecondary, TextAlignmentOptions.Right);
             Place(_artText.rectTransform, new Vector2(118f, 14f), new Vector2(160f, 22f));
+            _vault = CreateText("Sunfall", card, "", 15, FontStyles.Bold, Palette.LanternCore, TextAlignmentOptions.Right);
+            Place(_vault.rectTransform, new Vector2(96f, -12f), new Vector2(202f, 22f));
             _flaskText = CreateText("FlaskText", card, "", 16, FontStyles.Bold, Palette.RoofTealLight, TextAlignmentOptions.Left);
             Place(_flaskText.rectTransform, new Vector2(-98f, -12f), new Vector2(200f, 22f));
             for (int i = 0; i < _weaponSlots.Length; i++)

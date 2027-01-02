@@ -5,13 +5,7 @@ using UnityEngine;
 
 namespace Emberstep
 {
-    /// <summary>
-    /// Pooled palette-only pixel VFX & combat feel:
-    /// - Heavy ground-slam subtle screen shake (Cinemachine Impulse) + ground dust/sparks
-    /// - Dummy hit sparks + floating damage numbers + brief heavy hit-stop
-    /// - Dodge roll pixel afterimages
-    /// - Drifting Death's Gambit crimson leaves across the courtyard
-    /// </summary>
+    /// <summary>Contact sparks, debris, camera impulses and short slowdowns for the courtyard.</summary>
     public class FeelAndVfxManager : MonoBehaviour
     {
         public static FeelAndVfxManager Instance { get; private set; }
@@ -20,7 +14,14 @@ namespace Emberstep
         [SerializeField] float heavySlamShakeForce = 0.22f;
         [SerializeField] float heavyHitStopSeconds = 0.055f;
 
-        ParticleSystem _hitSparks;
+        ParticleSystem _hitSparks, _streaks;
+        SunfallFx _fire;
+        public float CameraPunch { get; private set; }
+
+        void Update()
+        {
+            if (Time.timeScale > 0f) CameraPunch *= Mathf.Exp(-10f * Time.unscaledDeltaTime);
+        }
         ParticleSystem _groundSlamBurst;
         ParticleSystem _movePuff;
         ParticleSystem _crimsonLeaves;
@@ -39,11 +40,19 @@ namespace Emberstep
             }
             Instance = this;
 
+            _fire = gameObject.AddComponent<SunfallFx>();
             _impulseSource = gameObject.AddComponent<CinemachineImpulseSource>();
             _impulseSource.ImpulseDefinition.ImpulseShape = CinemachineImpulseDefinition.ImpulseShapes.Bump;
             _impulseSource.ImpulseDefinition.ImpulseDuration = 0.16f;
 
             _hitSparks = CreateBurst("VFX_HitSparks", Palette.SlashLight, 0.36f, 0.18f, 4.2f, 0.9f, 20);
+            _streaks = CreateBurst("VFX_CuttingSparks", Palette.SlashLight, 0.24f, 0.033f, 0f, 0.9f, 21);
+            var streakRenderer = _streaks.GetComponent<ParticleSystemRenderer>();
+            streakRenderer.renderMode = ParticleSystemRenderMode.Stretch;
+            streakRenderer.velocityScale = 0.038f;
+            streakRenderer.lengthScale = 2.5f;
+            var shape = _streaks.shape;
+            shape.enabled = false;
             _groundSlamBurst = CreateBurst("VFX_HeavyGroundSlam", Palette.SlashHeavyCore, 0.52f, 0.26f, 4.8f, 1.4f, 20);
             _movePuff = CreateBurst("VFX_MovePuff", Palette.GroundHighlight, 0.28f, 0.16f, 1.5f, 0.15f, 15);
             _crimsonLeaves = CreateDriftingLeaves("VFX_CrimsonLeaves");
@@ -72,18 +81,72 @@ namespace Emberstep
 
         void OnDummyHit(Vector3 pos, int damage, bool isHeavy, int combo)
         {
-            _hitSparks.transform.position = pos;
-            var main = _hitSparks.main;
-            main.startColor = isHeavy ? Palette.SlashHeavyCore : Palette.SlashLight;
-            _hitSparks.Emit(isHeavy ? 9 : 5);
+            if (GameLoop.Instance.Duelist == null)
+                SpawnFloatingDamage(pos + Vector3.up * 0.35f, damage.ToString(), isHeavy ? Palette.SlashHeavyCore : Palette.SlashLight, isHeavy ? 3.6f : 3.0f);
+        }
 
-            if (GameLoop.Instance.Duelist == null) // numbers belong to practice; a duel is read from the bodies
+        internal void BladeImpact(Vector3 point, Vector3 cut, bool heavy, bool clash)
+        {
+            Color tint = clash ? Palette.SwordBladeLight : heavy ? Palette.SlashHeavyCore : Palette.LanternCore;
+            Scatter(point, cut, tint, heavy ? 19 : 10, heavy ? 9f : 6f);
+            // An instant hot core reads on the very first frame, before the streaks separate.
+            var core = new ParticleSystem.EmitParams
             {
-            string label = damage.ToString();
-            SpawnFloatingDamage(pos + Vector3.up * 0.45f, label, isHeavy ? Palette.SlashHeavyCore : Palette.SlashLight, isHeavy ? 3.6f : 3.0f);
-            }
+                position = point, velocity = Vector3.zero, startColor = Palette.SlashLight,
+                startSize = heavy ? 0.21f : 0.12f, startLifetime = 0.07f, applyShapeToPosition = false
+            };
+            _hitSparks.Emit(core, 1);
+            CameraPunch = Mathf.Max(CameraPunch, heavy ? 1f : 0.36f);
+            if (clash) return;
+            if (heavy) _impulseSource?.GenerateImpulseWithForce(0.12f);
+            SlowMotion(heavy ? 0.16f : 0.46f, heavy ? heavyHitStopSeconds : 0.026f);
+        }
 
-            SlowMotion(0.05f, isHeavy ? heavyHitStopSeconds : 0.03f);
+        internal void SunfallImpact(Vector3 point, bool guarded)
+        {
+            if (!_fire.Ignited || !_fire.Burst(point, guarded)) return;
+            CameraPunch = 1f;
+            _impulseSource.GenerateImpulseWithForce(guarded ? 0.10f : 0.18f);
+            Scatter(point, Vector3.up, Palette.LanternCore, guarded ? 16 : 32, 9f);
+            SlowMotion(guarded ? 0.32f : 0.14f, guarded ? 0.09f : 0.19f);
+            AudioSynthManager.Instance?.PlayFireBurst();
+        }
+
+        internal void SurfaceImpact(Vector3 point, Vector3 direction, bool heavy, bool wood)
+        {
+            Scatter(point, direction, wood ? Palette.SwordPommel : Palette.SwordBladeLight, heavy ? 12 : 6, wood ? 3f : 5f);
+            AudioSynthManager.Instance?.PlaySurfaceImpact(wood);
+            if (heavy) _impulseSource?.GenerateImpulseWithForce(0.07f);
+        }
+
+        // Specify world positions per particle. Two blades can strike different things during the same frame.
+        void Scatter(Vector3 point, Vector3 direction, Color tint, int count, float speed)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var spray = new ParticleSystem.EmitParams
+                {
+                    position = point,
+                    velocity = (direction * 0.78f + Vector3.up * 0.3f + Random.insideUnitSphere) * Random.Range(speed * 0.42f, speed),
+                    startLifetime = Random.Range(0.095f, 0.29f),
+                    startSize = Random.Range(0.018f, 0.049f),
+                    startColor = i % 4 == 0 ? Palette.SlashLight : tint
+                };
+                _streaks.Emit(spray, 1);
+            }
+        }
+
+        internal void GroundWave(Vector3 at, Vector3 forward, float distance)
+        {
+            Vector3 side = Vector3.Cross(Vector3.up, forward);
+            for (float d = 0f; d < distance; d += 0.35f)
+            {
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    Vector3 p = at + d * forward + sign * side * (0.12f + d * 0.33f);
+                    Scatter(p, forward + Vector3.up * 0.45f, Palette.SlashHeavyCore, 3, 4f);
+                }
+            }
         }
 
         void OnMoment(CombatMoment moment, Vector3 pos)
@@ -114,6 +177,7 @@ namespace Emberstep
                     break;
                 case CombatMoment.Glint: Flash(pos, Palette.SlashLight, 0.32f, 0.22f); break;
                 case CombatMoment.Peril: Flash(pos, Palette.SlashHeavyEdge, 0.6f, 0.60f); break;
+                case CombatMoment.Sunfall: _fire.Ignite(PlayerController3D.Hero); break;
                 case CombatMoment.Art: Burst(pos, Palette.SlashHeavyCore, 12); break;
                 case CombatMoment.Heal: Burst(pos, Palette.RoofTealLight, 16); break;
                 case CombatMoment.DuelistFell: Burst(pos, Palette.SlashHeavyCore, 14); SlowMotion(0.4f, 0.45f); break;
@@ -274,7 +338,7 @@ namespace Emberstep
             em.enabled = false;
 
             var sh = ps.shape;
-            sh.shapeType = ParticleSystemShapeType.Circle;
+            sh.shapeType = ParticleSystemShapeType.Sphere;
             sh.radius = 0.2f;
 
             var sol = ps.sizeOverLifetime;

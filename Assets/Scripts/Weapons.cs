@@ -7,12 +7,13 @@ namespace Emberstep
     {
         public string Clip;                               // see ATTACKS in ArtSource/soma.py
         public float Windup = 0.08f, Swing = 0.15f, Recover = 0.18f;
-        public float HitAt = 0.5f;                        // share of the swing at which the first hit lands
+        public float HitAt = 0.5f;                        // expected contact for glints and footwork, actual contact follows the blade
         public int Hits = 1;
         public float Range = 2.4f, Arc = 70f, Lunge = 1.4f;
         public int Damage = 20;
         public float GuardDamage = 15f;
         public bool Heavy, Slam, Unblockable, Armored;
+        public bool Sunfall;
         public bool Falling;                              // carries on from a plunge with the weapon already raised
     }
 
@@ -101,7 +102,7 @@ namespace Emberstep
                 Slash("ng_2", 0.09f, 0.17f, 0.16f, 2.9f, 24, 18f),
                 With(Thrust("ng_thrust", 0.10f, 0.12f, 0.22f, 3.3f, 1.8f, false), m => { m.Heavy = false; m.Armored = false; m.Damage = 34; m.GuardDamage = 26f; }),
             },
-            Heavy = With(Slash("ng_sweep", 0.24f, 0.30f, 0.26f, 3.1f, 60, 44f), m => { m.Heavy = true; m.Arc = 105f; m.Lunge = 1.0f; }),
+            Heavy = With(Slash("ng_sweep", 0.24f, 0.30f, 0.26f, 3.1f, 60, 44f), m => { m.Heavy = true; m.Arc = 105f; m.Lunge = 1.85f; }),
             Art = new[] { Rain(0.16f, false), Rain(0.03f, false), Rain(0.03f, false), Rain(0.08f, true) },
             Entry = With(Slash("ng_sweep", 0.08f, 0.24f, 0.20f, 3.1f, 36, 38f), m => { m.Arc = 105f; m.Lunge = 1.8f; }),
             Peril = Thrust("ng_thrust", 0.28f, 0.16f, 0.44f, 3.3f, 5.5f, true), Finisher = Thrust("ng_thrust", 0.18f, 0.11f, 0.44f, 3.5f, 3.0f, false),
@@ -118,7 +119,7 @@ namespace Emberstep
 
         static Move Overhead(string clip, float windup, float swing, float recover, float range, int damage, float guard) => new Move
         {
-            Clip = clip, Windup = windup, Swing = swing, Recover = recover, Range = range, Damage = damage, GuardDamage = guard, HitAt = 0.65f, Heavy = true, Slam = true, Arc = 55f
+            Clip = clip, Windup = windup, Swing = swing, Recover = recover, Range = range, Damage = damage, GuardDamage = guard, HitAt = 0.82f, Heavy = true, Slam = true, Arc = 55f
         };
 
         static Move Thrust(string clip, float windup, float swing, float recover, float range, float lunge, bool peril) => new Move

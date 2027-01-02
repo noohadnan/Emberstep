@@ -12,7 +12,7 @@ namespace Emberstep
     /// </summary>
     public class PlayerController3D : Fighter
     {
-        enum Want { None, Light, Heavy, Dodge, Art, Heal, Swap }
+        enum Want { None, Light, Heavy, Dodge, Art, Heal, Swap, Sunfall }
 
         [Header("Movement & Roll")]
         [SerializeField] float moveSpeed = 4.4f;
@@ -24,6 +24,13 @@ namespace Emberstep
         [SerializeField] float stepSpeed = 6.0f;
         [SerializeField] float stepDuration = 0.36f;
 
+        [Header("Mouse sword control")]
+        [SerializeField, Range(0.001f, 0.015f)] float bladeSensitivity = 0.0055f;
+        internal readonly BladeGesture Blade = new();
+        internal bool Steering => Blade.Steering && Free && CurrentAction != HeroActionState.Block;
+        internal bool MouseOnBlade => Blade.Held || _mouseFrame == Time.frameCount;
+        int _mouseFrame = -1;
+
         [Header("Defence")]
         [SerializeField] float parryWindow = 0.20f;
         [SerializeField] float mashedParryWindow = 0.09f;
@@ -32,6 +39,16 @@ namespace Emberstep
 
         [Header("Ember")]
         [SerializeField] float artCost = 50f;
+
+        [Header("Sunfall")]
+        [SerializeField] float vaultCooldown = 6f;
+        [SerializeField] float vaultRange = 8f;
+        internal readonly SunfallCombo Combo = new();
+        internal readonly SunfallFire Fire = new();
+        float _vaultReady, _vaultStart, _vaultDistance;
+        Transform _vaultTarget;
+        Vector3 _vaultOrigin, _vaultDirection;
+        public float VaultWait => Mathf.Max(0f, _vaultReady - Time.time);
 
         const float BufferSeconds = 0.35f, SheatheAfter = 7f, LockRange = 15f;
 
@@ -81,12 +98,21 @@ namespace Emberstep
             Bind("Player/Move", c => SetMoveInput(c.ReadValue<Vector2>()), c => SetMoveInput(Vector2.zero));
             Bind("Player/Look", c => LookInput = c.control.device is Gamepad ? c.ReadValue<Vector2>() : Vector2.zero, c => LookInput = Vector2.zero);
             Bind("Player/Jump", c => TriggerJump());
-            Bind("Player/Attack", c => Ask(Want.Light));
+            Bind("Player/Attack", c =>
+            {
+                if (c.control.device is not Mouse) Ask(Want.Light);
+                else if (Playing) Blade.Press();
+            });
             Bind("Player/Interact", c => Ask(Want.Heavy));
             Bind("Player/Sprint", c => Ask(Want.Dodge));
             Bind("Player/Crouch", c => Ask(Want.Dodge));
-            Bind("Player/Block", c => SetBlock(true), c => SetBlock(false));
+            Bind("Player/Block", c =>
+            {
+                if (c.control.device is Mouse mouse && Weapon.Dual && mouse.leftButton.isPressed) return;
+                SetBlock(true);
+            }, c => SetBlock(false));
             Bind("Player/LockOn", c => ToggleLock());
+            Bind("Player/Sunfall", c => Ask(Want.Sunfall));
             Bind("Player/WeaponArt", c => Ask(Want.Art));
             Bind("Player/Heal", c => Ask(Want.Heal));
             Bind("Player/NextWeapon", c => SelectWeapon((System.Array.IndexOf(Armory.All, Weapon) + 1) % Armory.All.Length));
@@ -99,6 +125,9 @@ namespace Emberstep
 
         protected override void OnDisable()
         {
+            Fire.Clear();
+            if (Combo.Active) { Combo.Release(); EndAction(); }
+            Blade.Cancel();
             base.OnDisable();
             foreach (var (action, down, up) in _bound)
             {
@@ -152,6 +181,7 @@ namespace Emberstep
                 return;
             }
             if (!Playing || !Free || !_cc.isGrounded) return;
+            Blade.Cancel();
             CurrentAction = HeroActionState.Jump;
             _velocity.y = jumpSpeed;
             FeelAndVfxManager.Instance?.PlayJumpPuff(transform.position);
@@ -200,8 +230,34 @@ namespace Emberstep
 
                 case Want.Dodge:
                     if (CurrentAction == HeroActionState.Step) { Begin(Roll()); return true; } // a second press turns the sidestep into a roll
-                    if (_rollCooldownTimer > 0f || Committed || !(open || Attacking || CurrentAction == HeroActionState.Heal)) return false;
+                    if (_rollCooldownTimer > 0f || (Committed && CurrentMove != null && CurrentMove.Armored) || !(open || Attacking || CurrentAction == HeroActionState.Heal)) return false;
+                    _finishing = false;
                     Begin(LockTarget != null ? Sidestep() : Roll());
+                    return true;
+
+                case Want.Sunfall:
+                    if (!open || !_cc.isGrounded) return false;
+                    if (VaultWait > 0f) return true;
+                    Interrupt();
+                    Blade.Cancel();
+                    _finishing = false;
+                    Combo.ResetLanding();
+                    _vaultReady = Time.time + vaultCooldown;
+                    _lastFight = _vaultStart = Time.time;
+                    _vaultTarget = LockTarget != null ? LockTarget : FindTarget(vaultRange + 1f, 32f)?.Body;
+                    _vaultDirection = GetCameraRelativeDirection(Vector2.up);
+                    WeaponDrawn = true;
+                    CurrentAction = HeroActionState.HeavyMelee;
+                    ActionSeconds = 0.46f;
+                    Phase = StrikePhase.Windup;
+                    PhaseProgress = 0f;
+                    CurrentMove = new Move
+                    {
+                        Clip = Weapon.Lights[0].Clip, Sunfall = true, Armored = true, Heavy = true,
+                        Range = vaultRange + Weapon.Length, Arc = 105f, Damage = 15, GuardDamage = 55f,
+                        Swing = 0.42f, Recover = 0.34f, HitAt = 0.65f
+                    };
+                    GameLoop.Instance.Notify(CombatMoment.Sunfall, Chest);
                     return true;
 
                 case Want.Art:
@@ -221,6 +277,7 @@ namespace Emberstep
                 case Want.Swap:
                     if (!open) return false;
                     bool flowing = Recovering;
+                    Blade.Cancel();
                     Equip(Armory.All[_swapTo]);
                     GameLoop.Instance.NotifyWeapon(Weapon, Chest);
                     _chain = -1;
@@ -235,6 +292,7 @@ namespace Emberstep
         void Begin(IEnumerator action)
         {
             Interrupt();
+            Blade.Cancel();
             _dodgedStrike = false;
             StartCoroutine(action);
         }
@@ -253,17 +311,75 @@ namespace Emberstep
             base.EndAction();
         }
 
+        void OnApplicationFocus(bool focused)
+        {
+            if (!focused) Blade.Cancel();
+        }
+
+        void HandleBlade()
+        {
+            if (!Blade.Held) return;
+            _mouseFrame = Time.frameCount;
+            if (Mouse.current == null || _blockHeld || (Blade.Steering && !Steering) || (!Blade.Steering && EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()))
+            {
+                Blade.Cancel();
+                return;
+            }
+            bool wasSteering = Steering;
+            bool danger = GameLoop.Instance.Duelist is Duelist3D foe && foe.CanCounter
+                && FlatDistance(foe.Body) < foe.Weapon.Length + 2.5f
+                && Vector3.Dot(transform.forward, (foe.transform.position - transform.position).normalized) > 0.25f;
+            if (Blade.Sample(Mouse.current, bladeSensitivity, Weapon.Dual, _cc.isGrounded && (Free || Recovering), danger))
+                Ask(Want.Light);
+            if (!Blade.Steering) return;
+            if (!wasSteering)
+            {
+                Interrupt();
+                EndAction();
+                _chain = -1;
+            }
+            _lastFight = Time.time;
+            WeaponDrawn = true;
+            if (!Blade.Advance(Weapon, Guard >= Winded, danger)) return;
+            Exert(Cost(Weapon.Lights[0]));
+            AudioSynthManager.Instance?.PlayLightSwing();
+        }
+
         void Update()
         {
             if (_rollCooldownTimer > 0f) _rollCooldownTimer -= Time.deltaTime;
             if (!Playing)
             {
+                Blade.Cancel();
                 _want = Want.None;
                 _stride = Vector3.zero;
                 UpdateSecondary();
                 return;
             }
 
+            Fire.Tick(this);
+            if (Combo.Active)
+            {
+                if (Combo.Victim == null || !Combo.Victim.gameObject.activeInHierarchy)
+                {
+                    Combo.Release();
+                    EndAction();
+                    return;
+                }
+                _want = Want.None;
+                PhaseProgress = 1f;
+                Motor(Vector3.zero, Combo.Step());
+                UpdateSecondary();
+                if (Combo.Age >= SunfallCombo.Finish)
+                {
+                    Combo.Release();
+                    Invulnerable = false;
+                    Phase = StrikePhase.Recover;
+                    _vaultStart = Time.time - ActionSeconds - CurrentMove.Swing;
+                }
+                return;
+            }
+            HandleBlade();
             if (_want != Want.None)
             {
                 bool click = _want == Want.Light || _want == Want.Heavy;
@@ -275,6 +391,7 @@ namespace Emberstep
             bool guard = _blockHeld || Time.time - _blockPressedAt < parryWindow;
             if (guard && _cc.isGrounded && CurrentAction != HeroActionState.Block && (Free || Recovering || (Attacking && !Committed && Time.time - _blockPressedAt < 0.1f)))
             {
+                Blade.Cancel();
                 Interrupt();
                 CurrentAction = HeroActionState.Block;
                 WeaponDrawn = true;
@@ -293,13 +410,24 @@ namespace Emberstep
                 HeroActionState.Idle or HeroActionState.Run or HeroActionState.Jump => target != null ? lockedSpeed : moveSpeed,
                 _ => 0f
             };
+            // Keep footwork independent of the hands. A two-handed heave still slows the stride.
+            if (Steering || (Attacking && CurrentMove != null && !CurrentMove.Armored))
+            {
+                float weight = Mathf.InverseLerp(1.6f, 2f, Weapon.Heft);
+                speed = lockedSpeed * Mathf.Lerp(1.12f, 0.78f, weight);
+                if (Attacking && !Recovering) speed *= CurrentMove.Heavy ? 0.52f : 0.86f;
+            }
             Vector3 wish = dir * speed;
             if (speed > 0f)
             {
                 if (target != null) FaceToward(target, turnSpeed);
+                else if (Steering || Attacking)
+                {
+                    if (Camera.main != null && (Steering || Recovering)) FaceDirection(Camera.main.transform.forward, turnSpeed * 1.5f);
+                }
                 else if (dir.sqrMagnitude > 0.01f) FaceDirection(dir, turnSpeed);
             }
-            Motor(wish);
+            Motor(wish, CurrentMove != null && CurrentMove.Sunfall ? VaultStep() : null);
 
             float speedN = Vector3.ProjectOnPlane(_stride, Vector3.up).magnitude / Mathf.Max(0.1f, moveSpeed);
             if (CurrentAction == HeroActionState.Idle || CurrentAction == HeroActionState.Run || CurrentAction == HeroActionState.Jump)
@@ -360,6 +488,12 @@ namespace Emberstep
 
         protected override void OnStrikeResolved(Move m, IStrikeTarget target, StrikeResult result)
         {
+            if (m.Sunfall && !Combo.Active && result == StrikeResult.Hit && (target is Duelist3D || target is TrainingDummy3D))
+            {
+                Combo.Launch(this, target, _vaultOrigin.y);
+                _lock = target;
+                Invulnerable = true;
+            }
             if (result == StrikeResult.Hit || result == StrikeResult.Killed) GainEmber(m.Armored ? 0f : (m.Heavy ? 9f : 5f) / m.Hits);
             else if (result == StrikeResult.Blocked) GainEmber(2f / m.Hits);
             if (_finishing && (result == StrikeResult.Hit || result == StrikeResult.Killed)) FeelAndVfxManager.Instance?.SlowMotion(0.35f, 0.22f);
@@ -367,6 +501,7 @@ namespace Emberstep
 
         protected override Defence Defend(in Strike strike, bool facing)
         {
+            if (strike.Intercepted && facing && Steering && Blade.CanIntercept) return Defence.Parry;
             if (CurrentAction != HeroActionState.Block || !facing) return Defence.None;
             float window = _blockPressedAt - _lastBlockPress < 0.55f ? mashedParryWindow : parryWindow; // mashing guard shortens the window
             return Time.time - _blockPressedAt <= window ? Defence.Parry : Defence.Block;
@@ -375,6 +510,7 @@ namespace Emberstep
         protected override void OnDefended(Defence how, in Strike strike)
         {
             if (how != Defence.Parry) return;
+            if (strike.Intercepted) Blade.Deflect();
             GainEmber(16f);
             _lastBlockPress = -9f; // a clean parry earns the full window for the next hit of the string
         }
@@ -390,13 +526,15 @@ namespace Emberstep
         protected override void OnHurt(in Strike strike)
         {
             _lastFight = Time.time;
-            GameLoop.Instance.Notify(CombatMoment.Hurt, Chest);
+            Blade.Cancel();
+            GameLoop.Instance.Notify(CombatMoment.Hurt, strike.Point);
             if (Health <= 0f || (Attacking && CurrentMove != null && CurrentMove.Armored)) return;
             React(HeroActionState.Hurt, strike.Heavy ? 0.80f : 0.45f);
         }
 
         protected override void OnKilled()
         {
+            Fire.Clear();
             Interrupt();
             _lock = null;
             CurrentAction = HeroActionState.Down;
@@ -414,7 +552,11 @@ namespace Emberstep
 
         void Refresh()
         {
+            Fire.Clear();
+            Combo.Release();
+            Blade.Cancel();
             Restore();
+            _vaultReady = 0f;
             Flasks = maxFlasks;
             Ember = 0f;
             _lock = null;
@@ -434,6 +576,45 @@ namespace Emberstep
         }
 
         // ---- Actions -------------------------------------------------------------------------------------------
+
+        // Feed a short ballistic hop and a forward burst through the controller so walls stop the rush.
+        Vector3? VaultStep()
+        {
+            float elapsed = Time.time - _vaultStart - ActionSeconds;
+            if (Phase == StrikePhase.Windup)
+            {
+                if (_vaultTarget != null)
+                    _vaultDirection = Vector3.ProjectOnPlane(_vaultTarget.position - transform.position, Vector3.up).normalized;
+                FaceDirection(_vaultDirection, 22f);
+                PhaseProgress = Mathf.Clamp01(1f + elapsed / ActionSeconds);
+                if (elapsed < 0f) return null;
+                _vaultOrigin = transform.position;
+                _vaultDirection = transform.forward;
+                _vaultDistance = _vaultTarget == null ? vaultRange :
+                    Mathf.Clamp(FlatDistance(_vaultTarget) - Mathf.Min(1.6f, Weapon.Length + 0.12f), 0f, vaultRange);
+                Phase = StrikePhase.Swing;
+                PhaseProgress = 0f;
+                FeelAndVfxManager.Instance?.PlayJumpPuff(_vaultOrigin);
+                AudioSynthManager.Instance?.PlayHeavySwingWhoosh();
+            }
+            if (Phase == StrikePhase.Swing)
+            {
+                if (PhaseProgress < 1f)
+                {
+                    float before = PhaseProgress;
+                    PhaseProgress = Mathf.Clamp01(elapsed / CurrentMove.Swing);
+                    float Distance(float t) => Mathf.SmoothStep(0f, _vaultDistance, Mathf.InverseLerp(0.16f, 0.78f, t));
+                    float height = 0.86f * PhaseProgress * (1f - PhaseProgress);
+                    return _vaultDirection * (Distance(PhaseProgress) - Distance(before))
+                        + Vector3.up * (_vaultOrigin.y + height - transform.position.y - 0.02f);
+                }
+                Phase = StrikePhase.Recover;
+                FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
+                AudioSynthManager.Instance?.PlaySurfaceImpact(false);
+            }
+            if (elapsed >= CurrentMove.Swing + CurrentMove.Recover) EndAction();
+            return null;
+        }
 
         IEnumerator Sidestep()
         {

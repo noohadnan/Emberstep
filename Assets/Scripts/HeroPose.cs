@@ -74,9 +74,11 @@ namespace Emberstep
         readonly MotionPose _pose = new MotionPose(), _stand = new MotionPose(), _step = new MotionPose(), _gait = new MotionPose(), _last = new MotionPose(), _before = new MotionPose();
         Carry[] _turnCarry;
         readonly Carry[] _hiltTurnCarry = new Carry[2], _hiltCarry = new Carry[2];
-        Carry _hipsCarry;
+        Carry _hipsCarry, _recoil;
+        internal Vector3 HeadPosition => _posed[HeadIndex].T.position;
+        internal Vector3 HipPosition => _hips.T.position;
         float _fade = 12f, _lastDt, _watch;
-        bool _started;
+        bool _started, _steering, _paired;
 
         // What is playing
         string _key;
@@ -172,13 +174,226 @@ namespace Emberstep
 
             bool changed = Choose(dt, out float fade);
             Evaluate();
+            var player = _hero as PlayerController3D;
+            bool steering = player != null && player.Steering;
+            if (steering != _steering)
+            {
+                changed = true;
+                _steering = steering;
+                if (steering) fade = 0.068f;
+                else if (_hero.Free) fade = 0.16f;
+            }
+            if (steering && player.Blade.Weight > 0f)
+            {
+                var blade = player.Blade;
+                GuidedCut(blade.Aim, blade.Mirror, blade.Lead, blade.Weight, 0f);
+            }
+            if (_hero.CurrentMove != null && _hero.CurrentMove.Sunfall) VaultPose();
+            if (_hero is Duelist3D foe && foe.Captured != null) Toss(foe.Captured);
+            bool paired = player != null && player.Combo.Active;
+            if (_paired && !paired) { changed = true; fade = 0.22f; }
+            _paired = paired;
+            if (_catching) { changed = true; fade = 0.18f; _catching = false; }
             CarryOver(changed, fade, dt);
+            Absorb(dt);
             Watch(dt);
             Apply();
             Feet(dt);
             Hands(dt);
             _floor = _hero.IsGrounded ? transform.position.y : Mathf.Min(_floor, transform.position.y);
             _cloth.Tick(dt, _floor);
+        }
+
+        // Lead with the hips and chest, extend through contact, then fold back into the moving stance.
+        void GuidedCut(Vector2 aim, float mirror, float lead, float weight, float dive)
+        {
+            var w = _hero.Weapon;
+            float twist = (aim.x + lead) * (w.Dual ? (1f + mirror) * 0.5f : 1f);
+            float extend = 1f - Mathf.Clamp01(aim.magnitude);
+            _stand.CopyFrom(_pose);
+            _pose.Hips += new Vector3(twist * 0.055f, -0.065f, extend * 0.08f) * weight;
+            for (int i = 0; i <= HeadIndex; i++)
+            {
+                float share = i <= ChestIndex ? 0.38f + 0.62f * i / ChestIndex : 1f - (i - ChestIndex) * 0.24f;
+                Vector3 bend = new Vector3(6f - aim.y * 10f + dive * 20f, twist * 29f, -twist * 6f);
+                _pose.Turn[i] = Quaternion.Euler(bend * (weight * share)) * _pose.Turn[i];
+            }
+            Rebase(_stand, 1f);
+            Vector3 chest = Reach(_pose);
+            for (int k = 0; k < (w.Dual ? 2 : 1); k++)
+            {
+                float x = k == 0 ? aim.x : aim.x * mirror;
+                float side = w.Dual ? (k == 0 ? 1f : -1f) : 0f;
+                float reach = w == Armory.Naginata ? 0.34f : w.Dual ? 0.44f : 0.38f;
+                Vector3 hands = chest + new Vector3(side * 0.22f + x * 0.24f,
+                    -0.08f + aim.y * 0.22f + side * 0.055f - dive * 0.10f, reach + 0.095f * extend);
+                float down = Mathf.Asin(Mathf.Clamp01((hands.y - 0.06f) / (w.Length - w.GripLeft))) * Mathf.Rad2Deg;
+                float pitch = Mathf.Max(-down, 2f + 46f * aim.y - 17f * dive);
+                float yaw = x * (w == Armory.Naginata ? 47f : w.Dual ? 57f : 51f);
+                Vector3 grip = Vector3.Lerp(Grip(_pose, k), hands, weight);
+                _pose.HiltTurn[k] = Quaternion.Slerp(_pose.HiltTurn[k], Quaternion.Euler(90f - pitch, yaw, 0f), weight);
+                _pose.HiltAt[k] += grip - Grip(_pose, k);
+            }
+        }
+
+        // A held guard, fast extension through the target, then a readable silhouette.
+        // Interpolate the recovery into the next guard independently of blade speed.
+        Vector2 AirPath(SunfallCombo combo, int hand)
+        {
+            var w = _hero.Weapon;
+            float age = combo.Age;
+            float side = hand == 0 ? 1f : -1f;
+            Vector2 guard = w.Dual ? new Vector2(side * 1.18f, -.65f)
+                : w == Armory.Greatsword ? new Vector2(-.65f, -1.17f)
+                : w == Armory.Katana ? new Vector2(-1.47f, -.66f) : new Vector2(-1.38f, -.22f);
+            Vector2 at = Vector2.Lerp(new Vector2(.3f, -.22f), guard, combo.Ease(0f, .32f));
+            float previous = .38f;
+            foreach (var beat in combo.Cuts)
+            {
+                if (beat.Hand != hand && beat.Hand != 2) continue;
+                Vector2 line = beat.Axis;
+                if (beat.Hand == 2) line.x *= side;
+                bool stab = beat.Thrust;
+                Vector2 from = beat.Time == SunfallCombo.Cross || (w.Dual && previous == .38f) ? guard : -line * 1.32f;
+                if (stab) from = new Vector2(.15f, -.06f);
+                Vector2 to = stab ? new Vector2(.06f, -.08f) : line * 1.31f;
+                float start = beat.Time - beat.Width, end = beat.Time + beat.Width;
+                at = Vector2.Lerp(at, from, combo.Ease(previous, start));
+                if (age <= start) break;
+                at = Vector2.Lerp(at, Vector2.zero, combo.Ease(start, beat.Time));
+                at = Vector2.Lerp(at, to, combo.Ease(beat.Time, end));
+                if (age <= end) break;
+                previous = end + .025f;
+            }
+            return Vector2.Lerp(at, new Vector2(-.08f * side, -1.25f), combo.Ease(1.62f, 2.1f));
+        }
+
+        void AirPose(SunfallCombo combo)
+        {
+            var w = _hero.Weapon;
+            float rise = Mathf.InverseLerp(SunfallCombo.Chase, SunfallCombo.Cross, combo.Age);
+            float air = Mathf.Clamp01(rise * 4f) * (1f - Mathf.Pow(combo.Landing, 5f));
+            var leap = MotionLibrary.Pick("jump");
+            leap.Sample(Mathf.Lerp(leap.Start, leap.End, rise * .54f + combo.Landing * .46f), _step);
+            BlendLegs(_step, air);
+            _pose.Hips.y -= .15f * (1f - air);
+            Vector2 right = AirPath(combo, 0);
+            Vector2 left = w.Dual ? AirPath(combo, 1) : right;
+            float drive = combo.Ease(.46f, .67f) + .72f * combo.Ease(1.37f, 1.53f);
+            float coil = w == Armory.Katana ? combo.Ease(.18f, .46f) * (1f - combo.Ease(.59f, .67f)) : 0f;
+            float twist = w.Dual ? (right.x + left.x) * .62f : right.x;
+            float tuck = w == Armory.Greatsword ? combo.Ease(.77f, .97f) - combo.Ease(1.18f, 1.43f)
+                : w.Dual ? .75f : .38f + .48f * coil;
+            _stand.CopyFrom(_pose);
+            for (int i = 0; i <= HeadIndex; i++)
+            {
+                float share = i <= ChestIndex ? .43f + .57f * i / ChestIndex : 1f - (i - ChestIndex) * .22f;
+                _pose.Turn[i] = Quaternion.Euler(new Vector3(9f * drive + 18f * coil - right.y * 9f,
+                    twist * 39f, -twist * 10f) * share) * _pose.Turn[i];
+            }
+            Rebase(_stand, 1f);
+            for (int i = 0; i < 4; i++)
+            {
+                float fold = i == 0 ? -49f : 32f;
+                int l = LeftLegFirst + i, r = RightArmFirst + 4 + i;
+                _pose.Turn[l] = Quaternion.Euler(air * fold * tuck, 0f, -air * 13f) * _pose.Turn[l];
+                _pose.Turn[r] = Quaternion.Euler(air * (18f + fold * tuck * .52f), 0f, air * 11f) * _pose.Turn[r];
+            }
+            Vector3 chest = Reach(_pose);
+            for (int k = 0; k < (w.Dual ? 2 : 1); k++)
+            {
+                Vector2 arc = k == 0 ? right : left;
+                float side = w.Dual ? (k == 0 ? 1f : -1f) : 0f;
+                float extension = 1f - Mathf.Clamp01(arc.magnitude);
+                float reach = .31f + extension * (w.Dual ? .24f : .15f) - .19f * coil;
+                if (w == Armory.Naginata) reach -= .22f * (combo.Ease(.83f, 1.02f) - combo.Ease(1.03f, 1.12f));
+                Vector3 grip = chest + new Vector3(.22f * side + .21f * arc.x,
+                    -.10f + arc.y * .26f - coil * .12f + side * .055f, reach);
+                float pitch = -9f - 21f * combo.Ease(1.28f, 1.47f) + arc.y * 50f;
+                pitch = Mathf.Lerp(pitch, -17f, combo.Ease(1.58f, 2.1f));
+                pitch = Mathf.Lerp(pitch, -4f, coil);
+                float yaw = arc.x * (w.Dual ? 74f : 66f) - 32f * coil - side * 10f;
+                _pose.HiltTurn[k] = Quaternion.Euler(90f - pitch, yaw, 0f);
+                _pose.HiltAt[k] += grip - Grip(_pose, k);
+            }
+            if (w == Armory.Greatsword)
+                RotateBody(Quaternion.AngleAxis(360f * combo.Ease(.81f, 1.45f), Vector3.right));
+            else if (w == Armory.Naginata)
+                RotateBody(Quaternion.AngleAxis(360f * combo.Ease(.65f, 1.055f), Vector3.up));
+        }
+
+        void VaultPose()
+        {
+            var combo = ((PlayerController3D)_hero).Combo;
+            if (combo.Active)
+            {
+                AirPose(combo);
+                return;
+            }
+            bool coil = _phase == StrikePhase.Windup;
+            float t = coil ? 0f : _hero.PhaseProgress;
+            float weight = coil ? Mathf.SmoothStep(0f, 1f, _hero.PhaseProgress)
+                : _phase == StrikePhase.Recover ? 1f - Mathf.SmoothStep(0f, 1f, _phaseClock / _hero.CurrentMove.Recover) : 1f;
+            float air = Mathf.Sin(t * Mathf.PI);
+            var jump = MotionLibrary.Pick("jump");
+            jump.Sample(Mathf.Lerp(jump.Start, jump.End, t), _step);
+            BlendLegs(_step, air);
+            _pose.Hips.y -= weight * (0.16f * (1f - air));
+            float slash = Mathf.SmoothStep(1f, -1f, Mathf.InverseLerp(0.54f, 1f, t));
+            Vector2 finish = new Vector2(slash, -0.52f * slash - 0.04f);
+            if (_phase == StrikePhase.Recover && ((PlayerController3D)_hero).Combo.Landed)
+                finish = new Vector2(-0.08f, -1.25f);
+            GuidedCut(finish, -1f, -0.18f, weight, air * 0.65f);
+        }
+
+        void Toss(SunfallCombo combo)
+        {
+            float t = combo.Age;
+            float up = Mathf.SmoothStep(0f, 1f, t / 0.36f);
+            float down = Mathf.SmoothStep(0f, 1f, (t - SunfallCombo.Chop) / 0.23f);
+            float roll = Mathf.Sin(Mathf.PI * up) * 16f + Mathf.Sin(Mathf.PI * combo.Descent) * 24f;
+            float pitch = -49f * up - 34f * down;
+            float shock = Mathf.Clamp01(1f - (t - combo.LastHit) / .24f);
+            Vector2 axis = combo.LastCut.Axis * shock * shock;
+            RotateBody(Quaternion.Euler(pitch - axis.y * 23f, -16f * up + axis.x * 32f, roll + axis.x * 22f));
+            _pose.Hips.y = Mathf.Lerp(_pose.Hips.y, .27f, Mathf.SmoothStep(0f, 1f, combo.Descent));
+            _pose.Planted = Vector2.zero;
+        }
+
+        void RotateBody(Quaternion turn)
+        {
+            Vector3 hips = _pose.Hips;
+            for (int i = 0; i < _pose.Turn.Length; i++) _pose.Turn[i] = turn * _pose.Turn[i];
+            for (int k = 0; k < 2; k++)
+            {
+                _pose.HiltAt[k] = hips + turn * (_pose.HiltAt[k] - hips);
+                _pose.HiltTurn[k] = turn * _pose.HiltTurn[k];
+            }
+        }
+
+        /// <summary>Feed the direction and the lever arm of a hit into the spine, even during an armored attack.</summary>
+        internal void Recoil(Vector3 direction, Vector3 point, float weight)
+        {
+            Vector3 local = _root.InverseTransformDirection(direction);
+            Vector3 lever = Vector3.ClampMagnitude(_root.InverseTransformPoint(point) - _pose.Hips, 0.85f);
+            float twist = Vector3.Cross(lever, local).y;
+            Vector3 kick = new Vector3(local.z, twist * 1.6f, -local.x);
+            _recoil.Speed = Vector3.ClampMagnitude(_recoil.Speed + kick * (weight * 640f), 850f);
+        }
+
+        void Absorb(float dt)
+        {
+            Vector3 angles = _recoil.Fade(16f, dt);
+            if (angles.sqrMagnitude < 0.0001f) return;
+            _stand.CopyFrom(_pose);
+            _pose.Hips.y -= angles.magnitude * 0.0024f;
+            for (int i = 1; i <= HeadIndex; i++)
+            {
+                float bend = i <= ChestIndex ? i / (float)ChestIndex : 1f - (i - ChestIndex) * 0.09f;
+                _pose.Turn[i] = Quaternion.Euler(angles * bend) * _pose.Turn[i];
+            }
+            // Move the hands with the ribcage, then let the usual grip and foot solvers pin the extremities.
+            Rebase(_stand, 1f);
         }
 
         // ---- Choosing the movement -----------------------------------------------------------------------------
@@ -195,7 +410,7 @@ namespace Emberstep
             _action = action; _phase = _hero.Phase; _serial = _hero.ActionSerial;
 
             // Steps follow the ground actually covered
-            Vector3 pace = moving ? _hero.LocalStride : Vector3.zero;
+            Vector3 pace = moving || (_hero is PlayerController3D && _hero.Attacking) ? _hero.LocalStride : Vector3.zero;
             _pace = Vector3.Lerp(_pace, pace, 1f - Mathf.Exp(-dt * 14f));
 
             fade = 0.22f;
@@ -205,7 +420,7 @@ namespace Emberstep
                 key = _hero.CurrentMove != null ? _hero.CurrentMove.Clip : id + "_over";
                 bool falling = _clip != null && _key == key && _hero.CurrentMove != null && _hero.CurrentMove.Falling; // the slam goes on from the raised blade
                 if (!fresh || falling) return false;
-                fade = Mathf.Clamp(_hero.ActionSeconds, 0.10f, 0.30f);
+                fade = Mathf.Clamp(_hero.ActionSeconds * 0.80f, 0.095f, 0.26f);
                 return Play(key);
             }
             switch (action)
@@ -256,7 +471,11 @@ namespace Emberstep
                 switch (_hero.Phase)
                 {
                     case StrikePhase.Windup: return Mathf.Lerp(Mathf.Max(0f, _clip.Start - _hero.ActionSeconds * 1.3f), _clip.Start, _hero.PhaseProgress);
-                    case StrikePhase.Swing: return Mathf.Lerp(_clip.Start, _clip.End, _hero.PhaseProgress);
+                    case StrikePhase.Swing:
+                        float t = _hero.PhaseProgress;
+                        // Shorten the held pose baked into the start of each swing and ease into follow-through.
+                        float sweep = t + 0.36f * t * (1f - t);
+                        return Mathf.Lerp(_clip.Start, _clip.End, sweep);
                     default: return _clip.End + _phaseClock;
                 }
             }
@@ -276,8 +495,19 @@ namespace Emberstep
         void Evaluate()
         {
             _clip.Sample(ClipTime(), _pose);
-            if (_clip.Loop || _action == HeroActionState.Heal) Steps();
+            if (_clip.Loop || _action == HeroActionState.Heal || (_hero is PlayerController3D && _hero.Attacking)) Steps();
             if (_clip.Weapons == 0) CarryWeapon();
+            if (_key == "gs_thrust" && _phase != StrikePhase.Windup)
+            {
+                // Lower the high point of the greatsword to chest height as the arms extend.
+                float w = _phase == StrikePhase.Swing ? Mathf.SmoothStep(0f, 1f, _hero.PhaseProgress / 0.62f)
+                    : 1f - Mathf.SmoothStep(0f, 1f, _phaseClock / 0.28f);
+                Vector3 grip = Grip(_pose, 0);
+                Vector3 axis = _pose.HiltTurn[0] * Vector3.up;
+                Vector3 aimed = Vector3.Lerp(axis, (new Vector3(0f, 1.38f, 3.1f) - grip).normalized, 0.82f * w);
+                _pose.HiltTurn[0] = Quaternion.FromToRotation(axis, aimed) * _pose.HiltTurn[0];
+                _pose.HiltAt[0] += grip - Grip(_pose, 0);
+            }
         }
 
         /// <summary>Lays walking, running, strafing and backing off over the way the fighter stands, mixed by direction and speed.</summary>
@@ -300,9 +530,27 @@ namespace Emberstep
             float pace = speed / own, size = Mathf.Clamp01(Mathf.Sqrt(pace)); // slower means shorter steps as well as fewer
             _stepPhase = Mathf.Repeat(_stepPhase + Time.deltaTime * pace / size / cycle, 1f);
 
+            if (_hero.Attacking)
+            {
+                // Keep the authored cut above the waist while stepping in the input direction.
+                BlendLegs(_gait, size);
+                return;
+            }
             _stand.CopyFrom(_pose);
             _pose.Blend(_gait, size);
             if (_clip.Weapons > 0) Rebase(_stand, 1f);
+        }
+
+        void BlendLegs(MotionPose gait, float size)
+        {
+            _pose.Planted = Vector2.Lerp(_pose.Planted, gait.Planted, size);
+            _pose.Hips.y = Mathf.Lerp(_pose.Hips.y, gait.Hips.y, size * 0.55f);
+            for (int i = 0; i < 4; i++)
+            {
+                int leftLeg = LeftLegFirst + i, rightLeg = RightArmFirst + 4 + i;
+                _pose.Turn[leftLeg] = Quaternion.Slerp(_pose.Turn[leftLeg], gait.Turn[leftLeg], size);
+                _pose.Turn[rightLeg] = Quaternion.Slerp(_pose.Turn[rightLeg], gait.Turn[rightLeg], size);
+            }
         }
 
         /// <summary>Keeps arms and weapon as the other clip holds them, but on this body's chest.</summary>
@@ -477,7 +725,7 @@ namespace Emberstep
 
         void Feet(float dt)
         {
-            bool stands = _hero.IsGrounded && _action != HeroActionState.Roll && _action != HeroActionState.Down && _action != HeroActionState.Jump;
+            bool stands = !(_hero is Duelist3D foe && foe.Captured != null) && _hero.IsGrounded && _action != HeroActionState.Roll && _action != HeroActionState.Down && _action != HeroActionState.Jump;
             float hold = stands ? 1f - Mathf.InverseLerp(1.9f, 2.6f, _pace.magnitude) : 0f; // at a run a foot touches too briefly to be pinned: grabbing and letting go would jolt the leg
             // Stopped in mid-stride: bring the feet back under him, one at a time
             bool rests = stands && _pace.magnitude < 0.15f && (_action == HeroActionState.Idle || _action == HeroActionState.Block);
@@ -530,6 +778,23 @@ namespace Emberstep
 
         // ---- Hands ---------------------------------------------------------------------------------------------
 
+        // Close the last gap at a deflection, then blend out of the caught pose during recoil.
+        internal void CatchBlade(Vector3 meeting)
+        {
+            Vector3 local = _root.InverseTransformPoint(meeting);
+            int k = _hero.Weapon.Dual && local.x < 0f ? 1 : 0;
+            Vector3 grip = Grip(_pose, k);
+            Vector3 axis = (local - grip).normalized;
+            if (axis.sqrMagnitude < 0.5f) return;
+            _pose.HiltTurn[k] = Quaternion.FromToRotation(_pose.HiltTurn[k] * Vector3.up, axis) * _pose.HiltTurn[k];
+            _pose.HiltAt[k] += grip - Grip(_pose, k);
+            Hands(0f);
+            _last.CopyFrom(_pose);
+            _catching = true;
+        }
+
+        bool _catching;
+
         void Hands(float dt)
         {
             var weapon = _hero.Weapon;
@@ -537,7 +802,7 @@ namespace Emberstep
                 for (int k = 0; k < (weapon.Dual ? 2 : 1); k++) Clear(weapon, ref _pose.HiltAt[k], ref _pose.HiltTurn[k]);
             _sword.SetLocalPositionAndRotation(_pose.HiltAt[0], _pose.HiltTurn[0]);
             if (weapon.Dual) _hero.OffhandPivot.SetLocalPositionAndRotation(_pose.HiltAt[1], _pose.HiltTurn[1]);
-            float rate = dt * (_hero.Attacking || _action == HeroActionState.Block ? 14f : 6f);
+            float rate = dt * (_steering || _hero.Attacking || _action == HeroActionState.Block ? 14f : 6f);
             _armR.Hold = Mathf.MoveTowards(_armR.Hold, _hero.WeaponDrawn ? 1f : 0f, rate);
             _armL.Hold = Mathf.MoveTowards(_armL.Hold, _hero.WeaponDrawn && (weapon.Dual || !LeftFree) ? 1f : 0f, rate);
             int left = weapon.Dual ? 1 : 0;
@@ -581,7 +846,7 @@ namespace Emberstep
             p = _hips.At + _hips.Turn * new Vector3(x, 0f, 0f); q = _chest.At + _chest.Turn * new Vector3(x, 0.14f, 0.01f); r = 0.142f;
         }
 
-        static void Nearest(Vector3 a, Vector3 b, Vector3 p, Vector3 q, out Vector3 onAB, out Vector3 onPQ)
+        internal static void Nearest(Vector3 a, Vector3 b, Vector3 p, Vector3 q, out Vector3 onAB, out Vector3 onPQ)
         {
             Vector3 u = b - a, v = q - p, w = a - p;
             float uu = Vector3.Dot(u, u), vv = Vector3.Dot(v, v), uv = Vector3.Dot(u, v), uw = Vector3.Dot(u, w), vw = Vector3.Dot(v, w), den = uu * vv - uv * uv;

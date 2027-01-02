@@ -46,7 +46,7 @@ namespace Emberstep
         float _yaw;
         float _pitch = 11f;
         float _distance = 3.0f;
-        float _battleBlend;
+        float _battleBlend, _sunfall, _coil;
         bool _wasPlaying;
         readonly RaycastHit[] _camHits = new RaycastHit[12];
 
@@ -134,7 +134,10 @@ namespace Emberstep
             float blendAlpha = 1f - Mathf.Exp(-modeBlendSpeed * dt);
             _battleBlend = Mathf.Lerp(_battleBlend, inBattle ? 1f : 0f, blendAlpha);
 
-            float targetRadius = Mathf.Lerp(exploreRadius, battleRadius, _battleBlend);
+            // Give a locked pair room for the whole arc and the defender's recoil.
+            float separation = foe != null ? Vector3.Distance(foe.position, heroTarget.position) : 0f;
+            float roomForCut = foe == null ? 0f : 1.25f + Mathf.Clamp(separation - 2f, 0f, 4f) * 0.14f;
+            float targetRadius = Mathf.Lerp(exploreRadius, battleRadius + roomForCut, _battleBlend);
             float targetHeight = Mathf.Lerp(exploreHeight, battleHeight, _battleBlend);
             float targetShoulder = Mathf.Lerp(exploreShoulder, battleShoulder, _battleBlend);
             float targetFov = Mathf.Lerp(exploreFov, battleFov, _battleBlend);
@@ -143,17 +146,20 @@ namespace Emberstep
             if (foe != null)
             {
                 Vector3 to = Vector3.ProjectOnPlane(foe.position - heroTarget.position, Vector3.up);
-                focus += Vector3.ClampMagnitude(to * 0.16f, 0.9f);
+                focus += Vector3.ClampMagnitude(to * 0.28f, 1.35f);
+                targetShoulder *= 0.55f;
+                targetHeight -= 0.22f;
+                targetFov += 4f;
                 if (to.magnitude > 1.2f)
                 {
-                    float targetYaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg - lockShoulder;
+                    float targetYaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg - lockShoulder - 13f;
                     _yaw = Mathf.LerpAngle(_yaw, targetYaw, 1f - Mathf.Exp(-lockTurnSpeed * dt));
                 }
                 _pitch = Mathf.Lerp(_pitch, battlePitch, 1f - Mathf.Exp(-5f * dt));
             }
             else if (hero != null && Time.timeScale > 0f)
             {
-                if (Mouse.current != null && Cursor.lockState == CursorLockMode.Locked)
+                if (!hero.MouseOnBlade && Mouse.current != null && Cursor.lockState == CursorLockMode.Locked)
                 {
                     Vector2 md = Mouse.current.delta.ReadValue();
                     if (md.sqrMagnitude > 0.0001f) ApplyLookDelta(md);
@@ -165,7 +171,36 @@ namespace Emberstep
                 }
             }
 
-            Quaternion yawRot = Quaternion.Euler(0f, _yaw, 0f);
+            // Drop towards the shoulder as the blade lights, then open sideways for the cut.
+            bool casting = hero != null && hero.CurrentMove?.Sunfall == true;
+            bool coil = casting && hero.Phase == StrikePhase.Windup;
+            _sunfall = Mathf.Lerp(_sunfall, casting && hero.Phase != StrikePhase.Recover ? 1f : 0f, 1f - Mathf.Exp(-8f * dt));
+            _coil = Mathf.Lerp(_coil, coil ? 1f : 0f, 1f - Mathf.Exp(-(coil ? 9f : 15f) * dt));
+            float yaw = _yaw - (_sunfall - _coil) * (foe != null ? 24f : 13f);
+            float pitch = _pitch - _coil * 6f;
+            targetHeight -= _coil * 0.24f;
+            targetFov += 7f * _sunfall - 14f * _coil;
+            targetRadius += 0.8f * _sunfall - 1.10f * _coil;
+            float bank = 0f;
+            if (casting && hero.Combo.Active)
+            {
+                var combo = hero.Combo;
+                Vector3 other = combo.Victim.position;
+                float w = combo.Framing;
+                Vector3 middle = Vector3.Lerp(heroTarget.position, other, 0.52f + 0.27f * combo.Descent);
+                focus = Vector3.Lerp(focus, middle, w);
+                float heading = Mathf.Atan2(combo.Direction.x, combo.Direction.z) * Mathf.Rad2Deg;
+                yaw = Mathf.LerpAngle(yaw, heading - 54f - 50f * combo.Follow + 29f * combo.Descent + combo.Bank * 1.7f, w);
+                pitch = Mathf.Lerp(pitch, -5f + 10f * combo.Follow + 20f * combo.Descent, w);
+                float split = Mathf.Abs(other.y - heroTarget.position.y);
+                targetRadius = Mathf.Lerp(targetRadius, (hero.Weapon == Armory.Greatsword ? 3.32f : 2.92f) + split * 0.72f + combo.Descent * 2.15f, w);
+                targetHeight = Mathf.Lerp(targetHeight, 1.03f, w);
+                targetShoulder *= 1f - w;
+                float close = combo.Follow * (1f - combo.Descent);
+                bank = combo.Bank * close * w;
+                targetFov += w * (6f + 4f * combo.Descent - close * (11f + 4f * combo.Accent));
+            }
+            Quaternion yawRot = Quaternion.Euler(0f, yaw, 0f);
             Vector3 right = yawRot * Vector3.right;
             Vector3 desiredPos = focus + Vector3.up * targetHeight + right * targetShoulder;
             transform.position = Vector3.Lerp(transform.position, desiredPos, 1f - Mathf.Exp(-(inBattle ? 16f : 14f) * dt));
@@ -176,7 +211,9 @@ namespace Emberstep
             if (_cmCam != null)
             {
                 var lens = _cmCam.Lens;
-                lens.FieldOfView = Mathf.Lerp(lens.FieldOfView, targetFov, 1f - Mathf.Exp(-6f * dt));
+                float punch = FeelAndVfxManager.Instance != null ? FeelAndVfxManager.Instance.CameraPunch : 0f;
+                lens.Dutch = 3f * _coil - 2f * _sunfall + bank;
+                lens.FieldOfView = Mathf.Lerp(lens.FieldOfView, targetFov - punch * 6f, 1f - Mathf.Exp(-(punch > 0.1f ? 17f : 6f) * dt));
                 _cmCam.Lens = lens;
             }
             if (orbit == null) return;
@@ -189,8 +226,8 @@ namespace Emberstep
             float want = Mathf.Clamp(room, 1.15f, targetRadius);
 
             // Keep the camera out of tight alley walls, eaves, and stalls while ignoring fighters and passers-by
-            Vector3 castOrigin = heroTarget.position + Vector3.up * targetHeight;
-            Vector3 castDir = Quaternion.Euler(_pitch, _yaw, 0f) * Vector3.back;
+            Vector3 castOrigin = (casting ? focus : heroTarget.position) + Vector3.up * targetHeight;
+            Vector3 castDir = Quaternion.Euler(pitch, yaw, 0f) * Vector3.back;
             int hitCount = Physics.SphereCastNonAlloc(castOrigin, 0.25f, castDir, _camHits, want, ~0, QueryTriggerInteraction.Ignore);
             float closest = want;
             for (int i = 0; i < hitCount; i++)
@@ -203,11 +240,11 @@ namespace Emberstep
             }
             want = Mathf.Min(want, Mathf.Max(1.05f, closest - 0.14f));
 
-            _distance = Mathf.Lerp(_distance, want, 1f - Mathf.Exp(-(want < _distance ? 16f : 5f) * dt));
+            _distance = Mathf.Lerp(_distance, want, 1f - Mathf.Exp(-(casting ? 14f : want < _distance ? 16f : 5f) * dt));
             orbit.Radius = _distance;
-            orbit.HorizontalAxis.Value = Mathf.DeltaAngle(0f, _yaw);
+            orbit.HorizontalAxis.Value = Mathf.DeltaAngle(0f, yaw);
             float wallLift = Mathf.Lerp(10f, 0f, Mathf.InverseLerp(1.05f, targetRadius, _distance));
-            orbit.VerticalAxis.Value = Mathf.Clamp(_pitch + wallLift, minPitch, maxPitch);
+            orbit.VerticalAxis.Value = Mathf.Clamp(pitch + wallLift, minPitch, maxPitch);
         }
     }
 }

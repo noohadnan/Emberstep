@@ -24,6 +24,8 @@ namespace Emberstep
         int _blocked;
 
         public int Bout { get; private set; }
+        internal bool CanCounter => _glinted && CurrentMove != null && !CurrentMove.Unblockable
+            && (Phase == StrikePhase.Windup || (Phase == StrikePhase.Swing && PhaseProgress < CurrentMove.HitAt + 0.1f));
         public bool Dueling => _awake && Health > 0f;
         public string Title => "ASHEN RONIN  ·  " + Weapon.Name;
         static PlayerController3D Hero => PlayerController3D.Hero;
@@ -51,8 +53,31 @@ namespace Emberstep
         protected override Transform AimTarget(float reach) => Hero != null ? Hero.transform : null;
         protected override bool Opposes(IStrikeTarget target) => ReferenceEquals(target, Hero);
 
+        internal SunfallCombo Captured { get; private set; }
+
+        internal void Launch(SunfallCombo combo)
+        {
+            Interrupt();
+            Captured = combo;
+            CurrentAction = HeroActionState.Hurt;
+            ActionSeconds = SunfallCombo.Finish;
+            _wish = _stride = _push = _velocity = Vector3.zero;
+            _guardUntil = 0f;
+        }
+
+        internal void Carry(Vector3 at) => Motor(Vector3.zero, at - transform.position);
+
+        internal void Release(SunfallCombo combo)
+        {
+            if (Captured != combo) return;
+            Captured = null;
+            _push = _velocity = Vector3.zero;
+            if (Health > 0f && isActiveAndEnabled) React(HeroActionState.Hurt, 0.48f);
+        }
+
         void Update()
         {
+            if (Captured != null) { UpdateSecondary(); return; }
             if (Playing && !_awake && Health > 0f && Hero != null && Hero.CanBeStruck && FlatDistance(Hero.transform) < wakeDistance) Wake();
 
             Vector3 wish = Playing && Free && _awake ? _wish : Vector3.zero;
@@ -76,7 +101,7 @@ namespace Emberstep
             if (!_counter) yield return Circle(pause);
             while (Hero != null && Hero.CanBeStruck)
             {
-                for (float t = 0f; t < 2.5f && FlatDistance(Hero.transform) > Weapon.Lights[0].Range + 1.3f; t += Time.deltaTime)
+                for (float t = 0f; t < 2.5f && FlatDistance(Hero.transform) > Weapon.Length + 1.55f; t += Time.deltaTime)
                 {
                     _wish = transform.forward * chaseSpeed;
                     yield return null;
@@ -149,7 +174,8 @@ namespace Emberstep
 
         protected override Defence Defend(in Strike strike, bool facing)
         {
-            if (!_awake) return Defence.None;
+            if (!_awake || Captured != null) return Defence.None;
+            if (strike.Sunfall) return facing && CurrentAction == HeroActionState.Block ? Defence.Block : Defence.None;
             return Free && facing && Random.value < 0.86f ? Defence.Block : Defence.None;
         }
 
@@ -171,11 +197,21 @@ namespace Emberstep
             if (_lastOfString || s.Heavy) React(HeroActionState.Hurt, 1.25f);
         }
 
+        // Fire hurts without cancelling the opponent's recovery or next move.
+        internal void Burn(int damage, Vector3 point)
+        {
+            if (!CanBeStruck || Invulnerable) return;
+            Health = Mathf.Max(0f, Health - damage);
+            GameLoop.Instance.RecordDummyHit(point, damage, false);
+            if (Health <= 0f) OnKilled();
+            else if (!_awake) Wake();
+        }
+
         protected override void OnHurt(in Strike s)
         {
-            GameLoop.Instance.RecordDummyHit(transform.position + Vector3.up * 1.65f, Mathf.RoundToInt(s.Damage * (GuardBroken ? 1.25f : 1f)), s.Heavy);
-            AudioSynthManager.Instance?.PlayDummyImpact(s.Heavy);
-            if (Health <= 0f) return;
+            GameLoop.Instance.RecordDummyHit(s.Point, Mathf.RoundToInt(s.Damage * (GuardBroken ? 1.25f : 1f)), s.Heavy);
+            AudioSynthManager.Instance?.PlayBodyImpact(s.Heavy);
+            if (Health <= 0f || Captured != null) return;
             if (!_awake) { Wake(); return; }
             if (GuardBroken || (Attacking && (!s.Heavy || CurrentMove.Unblockable))) return; // light blows do not stop a committed attack
             if (CurrentAction == HeroActionState.Hurt && !s.Heavy) return;                    // no endless stun from quick strings
@@ -211,6 +247,7 @@ namespace Emberstep
 
         void GoHome()
         {
+            Captured = null;
             Restore();
             _awake = false;
             _wish = Vector3.zero;

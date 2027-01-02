@@ -38,16 +38,36 @@ You don't need Blender, Python or any AI model to play or to change the game's c
 |---|---|---|
 | Move / look | WASD or arrows / mouse | Left stick / right stick |
 | Jump, and start the game | Space | A |
-| Light attack | Left click or J | X |
+| Light attack | Tap left mouse or press J | X |
+| Steer the blade | Hold left mouse and drag | |
+| Twin blades, toggle parallel / mirrored | Click right while holding left | |
 | Heavy attack | K | Y |
 | Guard (press just in time to parry) | Right click or L | LB |
 | Dodge (press again to roll) | Left Shift or C | B or left stick press |
 | Lock on | Tab or middle click | Right stick press |
 | Weapon art | F | RB |
+| Sunfall | R | |
 | Heal | H | D-pad up |
 | Next weapon | Q | D-pad right |
 | Pick a weapon | 1–4 | |
 | Pause | Esc | |
+
+### Fighting with the mouse
+
+Hold left to take control of the weapon. The camera stays steady while you drag. Tab keeps you facing your opponent. Swipe to start a cut. Curve the mouse path to steer the edge through contact. Reverse during the follow-through to queue another cut, or pause to settle back into stance. Each stroke spends guard. The greatsword takes longer to turn, the katana changes direction quickly, and the naginata pivots around a wider grip.
+
+Twin blades start parallel on each new hold. Click right while holding left to mirror the other hand. Drag left to cross the blades, right to spread them, and click right again to return to parallel cuts. Either blade can parry. Right-click alone still guards.
+
+Swipe toward a pale glint to counter. The weapon moves into the path of the incoming blade for a brief catch. Holding still gives no protection. Dodge red attacks with Shift. You can strafe, back away or dodge during normal swings. Armored moves and plunges still commit you to the attack.
+
+Press **R** on the ground to use Sunfall with any weapon. The hero crouches, jumps and rushes up to eight metres toward a locked target or an enemy ahead. Flames wrap around the blade during the charge. A clean opening hit launches the opponent. The hero jumps after them, follows up with a weapon-specific combo and drives them into the ground. The slam leaves a shrinking patch of fire for 3.2 seconds. Staying inside for all five pulses adds 19 damage to the 85 from the combo. Moving out stops the damage. A raised guard stops the sequence and a miss leaves a fading wake. The dummy also supports the full combo. Sunfall recharges in six seconds and leaves Ember available for your weapon art.
+
+| Weapon | Sunfall follow-up |
+|---|---|
+| Greatsword | Rising cleave, forward flip and overhead strike |
+| Katana | Draw cut past the shoulder, reverse cut and diagonal dive |
+| Twin blades | Four alternating cuts around the target and a crossing finish |
+| Naginata | Spinning sweep, straight thrust and downward plunge |
 
 ## Where things are
 
