@@ -204,16 +204,18 @@ namespace Emberstep
                     Vector3 center = target.Body.position;
                     Vector3 delta = Vector3.ProjectOnPlane(center - transform.position, Vector3.up);
                     if (!manual && (delta.magnitude > move.Range + 0.48f || (delta.magnitude > 0.9f && Vector3.Angle(transform.forward, delta) > move.Arc))) continue;
-                    Vector3 low = center + Vector3.up * 0.42f, high = center + Vector3.up * 1.65f;
-                    float radius = 0.44f;
+                    bool contact;
+                    Vector3 point;
                     if (target is Fighter foe && foe.Pose != null)
                     {
-                        high = foe.Pose.HeadPosition;
-                        low = Vector3.Lerp(low, foe.Pose.HipPosition, 0.28f);
-                        radius = foe.CurrentAction == HeroActionState.Block ? 0.52f : 0.37f;
+                        bool covered = foe.CurrentAction == HeroActionState.Block || (contest && foe == hero);
+                        contact = foe.Pose.TouchesBody(edge, tip, covered, out point);
                     }
-                    else if (target is TrainingDummy3D dummy) high = dummy.Top;
-                    bool contact = Contact(edge, tip, low, high, radius, out Vector3 point);
+                    else
+                    {
+                        Vector3 high = target is TrainingDummy3D dummy ? dummy.Top : center + Vector3.up * 1.65f;
+                        contact = Contact(edge, tip, center + Vector3.up * .42f, high, .44f, out point);
+                    }
                     if (!move.Unblockable && target is Fighter guard && guard.CurrentAction == HeroActionState.Block
                         && Vector3.Dot(guard.transform.forward, -delta.normalized) > 0.15f)
                     {
@@ -250,6 +252,11 @@ namespace Emberstep
             var result = _owner.Land(move, target, point, cut, intercepted);
             if (result == StrikeResult.Evaded || result == StrikeResult.Missed) return;
             bool clash = result == StrikeResult.Parried || result == StrikeResult.Blocked || result == StrikeResult.GuardBroken;
+            if (!move.Sunfall && !clash)
+            {
+                // Carry some of the resistance back up the striking arm at the real contact.
+                _owner.Pose?.Recoil(-cut, point, move.Heavy ? .30f : .18f);
+            }
             if (move.Sunfall && clash) FeelAndVfxManager.Instance?.SunfallImpact(point, true);
             else FeelAndVfxManager.Instance?.BladeImpact(point, cut, move.Heavy, clash);
         }

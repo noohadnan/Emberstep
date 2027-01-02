@@ -75,8 +75,6 @@ namespace Emberstep
         Carry[] _turnCarry;
         readonly Carry[] _hiltTurnCarry = new Carry[2], _hiltCarry = new Carry[2];
         Carry _hipsCarry, _recoil;
-        internal Vector3 HeadPosition => _posed[HeadIndex].T.position;
-        internal Vector3 HipPosition => _hips.T.position;
         float _fade = 12f, _lastDt, _watch;
         bool _started, _steering, _paired;
 
@@ -450,6 +448,8 @@ namespace Emberstep
             Vector3 lever = Vector3.ClampMagnitude(_root.InverseTransformPoint(point) - _pose.Hips, 0.85f);
             float twist = Vector3.Cross(lever, local).y;
             Vector3 kick = new Vector3(local.z, twist * 1.6f, -local.x);
+            kick.x += (lever.y + .12f) * local.z * .54f;
+            kick.z -= lever.y * local.x * .58f;
             _recoil.Speed = Vector3.ClampMagnitude(_recoil.Speed + kick * (weight * 640f), 850f);
         }
 
@@ -916,6 +916,20 @@ namespace Emberstep
             if (i == 2) { var head = _posed[HeadIndex]; p = head.At; q = head.At + head.Turn * new Vector3(0f, 0.10f, 0.02f); r = 0.125f; return; }
             float x = i == 0 ? -0.055f : 0.055f;
             p = _hips.At + _hips.Turn * new Vector3(x, 0f, 0f); q = _chest.At + _chest.Turn * new Vector3(x, 0.14f, 0.01f); r = 0.142f;
+        }
+
+        // Use the final IK positions, including raised elbows and an extended lead leg.
+        // A counter or block checks the sword before the exposed arms.
+        internal bool TouchesBody(Vector3 edge, Vector3 tip, bool cover, out Vector3 at)
+        {
+            bool Hit(Bone a, Bone b, float radius, out Vector3 point) =>
+                BladeSweep.Contact(edge, tip, a.T.position, b.T.position, radius, out point);
+            var head = _posed[HeadIndex];
+            if (Hit(_hips, _chest, .32f, out at) || Hit(_chest, head, .215f, out at)) return true;
+            if (!cover && (Hit(_armL.Upper, _armL.Fore, .14f, out at) || Hit(_armR.Upper, _armR.Fore, .14f, out at)
+                || Hit(_armL.Fore, _armL.Hand, .105f, out at) || Hit(_armR.Fore, _armR.Hand, .105f, out at))) return true;
+            return Hit(_legL.Thigh, _legL.Shin, .17f, out at) || Hit(_legR.Thigh, _legR.Shin, .17f, out at)
+                || Hit(_legL.Shin, _legL.Foot, .115f, out at) || Hit(_legR.Shin, _legR.Foot, .115f, out at);
         }
 
         internal static void Nearest(Vector3 a, Vector3 b, Vector3 p, Vector3 q, out Vector3 onAB, out Vector3 onPQ)
