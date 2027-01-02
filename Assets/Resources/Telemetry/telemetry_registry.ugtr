@@ -25,7 +25,7 @@
     "player_role": "symmetric",
     "consent_surfaces": ["none"],
     "declared_by": "agent",
-    "confidence_notes": "Initial combat sandbox: four weapons (greatsword, katana, twin blades, naginata), parry / guard / dodge duels against a respawning duelist, a training dummy and elemental skills (powerup_used in combat: ability_sunfall, ability_tidefall, ability_faultline, ability_stormstep, ability_firefront, ability_breaker, ability_freeze, ability_rampart, ability_rampart_push, ability_discharge). The duels sit in a walled town of seven wards (ArtSource/town_plan.py); a ward is a standing state, closed while a duel runs so the two never nest."
+    "confidence_notes": "Initial combat sandbox: four weapons (greatsword, katana, twin blades, naginata), parry / guard / dodge duels against a respawning duelist, a training dummy and elemental skills (powerup_used in combat: ability_sunfall, ability_tidefall, ability_faultline, ability_stormstep, ability_firefront, ability_breaker, ability_freeze, ability_rampart, ability_rampart_push, ability_discharge). Elemental hits on townsfolk and loose props stay outside duel scores. The duels sit in a walled town of seven wards (ArtSource/town_plan.py); a ward is a standing state, closed while a duel runs so the two never nest."
   },
   "screens": [
     {

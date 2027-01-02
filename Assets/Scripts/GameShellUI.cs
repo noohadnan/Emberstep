@@ -174,8 +174,8 @@ namespace Emberstep
                 ? "WASD MOVE   /   SPACE JUMP   /   J OR TAP LMB LIGHT   /   DRAG LMB STEER   /   K HEAVY   /   L OR RMB GUARD   /   SHIFT DODGE   /   TAB LOCK   /   F ART   /   H HEAL   /   1-4 OR Q WEAPON"
                 : hero.Weapon.Dual
                     ? hero.Blade.Crossed
-                        ? "MIRRORED   /   DRAG LEFT TO CROSS, RIGHT TO OPEN   /   RMB PARALLEL   /   SWIPE ON THE PALE GLINT TO PARRY   /   SHIFT DODGE"
-                        : "PARALLEL   /   RMB MIRROR BLADES   /   SWIPE ON THE PALE GLINT TO PARRY   /   SHIFT DODGE"
+                        ? "CROSS CUT   /   DRAG LEFT TO CROSS, RIGHT TO OPEN   /   RMB SINGLE   /   SWIPE ON THE PALE GLINT TO PARRY   /   SHIFT DODGE"
+                        : "SINGLE CUT   /   SWIPE TO LEAD WITH ONE HAND   /   RMB CROSS CUT   /   SWIPE ON THE PALE GLINT TO PARRY   /   SHIFT DODGE"
                     : "DRAG TO CUT   /   SWIPE ON THE PALE GLINT TO PARRY   /   SHIFT DODGE RED ATTACKS   /   RELEASE TO LOOK";
             for (int i = 0; i < _weaponSlots.Length; i++)
                 _weaponSlots[i].color = Armory.All[i] == hero.Weapon ? Palette.RoofRedDark : Palette.WithAlpha(Palette.UiPanelElevated, 0.80f);
@@ -184,7 +184,8 @@ namespace Emberstep
             if (_foeBar.activeSelf != (foe != null)) _foeBar.SetActive(foe != null);
             if (foe != null)
             {
-                _foeName.text = foe.Title;
+                _foeName.text = foe.Stunned ? foe.Title + "    /    STUNNED"
+                    : hero.Frozen && hero.Snared == foe.transform ? foe.Title + "    /    FROZEN" : foe.Title;
                 Slide(_foeHealthFill, foe.HealthFraction);
                 Slide(_foeGuardFill, foe.GuardFraction);
                 _foeGuardFill.color = foe.GuardBroken ? Palette.SlashHeavyEdge : Palette.UiAccent;

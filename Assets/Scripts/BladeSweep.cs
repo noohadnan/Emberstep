@@ -91,8 +91,9 @@ namespace Emberstep
                     int serial = ~player.Blade.Stroke;
                     if (_serial != serial) ResetStroke(serial);
                     _targets.Clear();
-                    _targets.AddRange(Fighter.Targets);
-                    for (int i = 0; i < hands && player.Steering && player.Blade.Cutting; i++) Trace(i, player.Weapon.Lights[0], true);
+                    _targets.AddRange(player.ElementTargets);
+                    for (int i = 0; i < hands && player.Steering && player.Blade.Cutting; i++)
+                        if (player.Blade.Traces(i)) Trace(i, player.Weapon.Lights[0], true);
                 }
                 for (int i = 0; i < hands; i++) _previous[i] = Read(i);
             }
@@ -113,7 +114,7 @@ namespace Emberstep
                 {
                     // Include the first recovery pose, even when a long frame crossed the whole swing.
                     _targets.Clear();
-                    _targets.AddRange(Fighter.Targets);
+                    _targets.AddRange(_owner is PlayerController3D hero ? hero.ElementTargets : Fighter.Targets);
                     for (int i = 0; i < hands && !_finished && _serial == _owner.ActionSerial; i++) Trace(i, m);
                     _progress = _owner.PhaseProgress;
                     if (!_finished && _owner.Phase == StrikePhase.Recover && _serial == _owner.ActionSerial)
@@ -205,7 +206,7 @@ namespace Emberstep
                 var touched = _touched[move.Hits > 1 ? hand : 0];
                 foreach (var target in _targets)
                 {
-                    if (touched.Contains(target) || !_owner.CanHit(target)) continue;
+                    if (touched.Contains(target) || !_owner.CanHit(target) || target is TownImpact { Person: null }) continue;
                     if (manual && hero.Blade.Countering && target is Duelist3D incoming && incoming.CanCounter) continue;
                     Vector3 center = target.Body.position;
                     Vector3 delta = Vector3.ProjectOnPlane(center - transform.position, Vector3.up);
@@ -294,7 +295,7 @@ namespace Emberstep
                 if (col.TryGetComponent(out Townsfolk person))
                 {
                     _scenery.Add(col);
-                    if (!Occluded(person.transform.position + Vector3.up)) person.Flinch(_owner.Chest);
+                    if (_owner is not PlayerController3D && !Occluded(person.transform.position + Vector3.up)) person.Flinch(_owner.Chest);
                     continue;
                 }
                 bool wood = col.TryGetComponent(out StrikeProp prop);
@@ -307,7 +308,9 @@ namespace Emberstep
                 if (wood)
                 {
                     if (Occluded(point)) continue;
-                    prop.Rock(cut, heavy);
+                    if (_owner is PlayerController3D && prop.TryGetComponent(out TownImpact item))
+                        item.ReceiveStrike(new Strike { By = _owner, Direction = cut, Point = point, Heavy = heavy, Damage = heavy ? 42 : 14 });
+                    else prop.Rock(cut, heavy);
                 }
                 else
                 {

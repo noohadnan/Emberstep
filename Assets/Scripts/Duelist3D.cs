@@ -57,10 +57,27 @@ namespace Emberstep
 
         internal bool Bound { get; private set; }
 
+        float _stunUntil;
+        internal bool Stunned => !Bound && Captured == null && Health > 0f && Time.time < _stunUntil;
+
+        // Hits can extend a stagger, but never shorten guard break or steal a cinematic capture.
+        internal void Stun(float duration)
+        {
+            if (Bound || Captured != null || GuardBroken || !CanBeStruck || Invulnerable ||
+                Time.time + duration <= _stunUntil) return;
+            if (!_awake) Wake();
+            _stunUntil = Time.time + duration;
+            _guardUntil = 0f;
+            _wish = _stride = Vector3.zero;
+            _glinted = _counter = false;
+            React(HeroActionState.Hurt,duration);
+        }
+
         internal void BindElement()
         {
             if (!_awake) Wake();
             Interrupt();
+            _stunUntil = 0f;
             Bound = true;
             CurrentAction = HeroActionState.Hurt;
             ActionSeconds = 1.8f;
@@ -80,6 +97,7 @@ namespace Emberstep
         {
             Interrupt();
             Bound = false;
+            _stunUntil = 0f;
             Captured = combo;
             CurrentAction = HeroActionState.Hurt;
             ActionSeconds = SunfallCombo.Finish;
@@ -270,6 +288,7 @@ namespace Emberstep
             AudioSynthManager.Instance?.PlayBodyImpact(s.Heavy);
             if (Health <= 0f || Bound || Captured != null) return;
             if (!_awake) { Wake(); return; }
+            if (Stunned) return;
             if (GuardBroken || (Attacking && (!s.Heavy || CurrentMove.Unblockable))) return; // light blows do not stop a committed attack
             if (CurrentAction == HeroActionState.Hurt && !s.Heavy) return;                    // no endless stun from quick strings
             React(HeroActionState.Hurt, s.Heavy ? 0.85f : 0.45f);
@@ -306,6 +325,7 @@ namespace Emberstep
         void GoHome()
         {
             Captured = null;
+            _stunUntil = 0f;
             _guardReady = _guardUntil = 0f;
             Restore();
             Bound = false;

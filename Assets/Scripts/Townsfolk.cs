@@ -5,7 +5,7 @@ namespace Emberstep
 {
     /// <summary>
     /// One villager: plays the generated everyday movements (MotionLibrary, town_*) on the 23 joints of a townsfolk model.
-    /// A light cousin of HeroPose with no cloth chains or combat. People far off move at a lower rate and unseen ones not at all.
+    /// A light cousin of HeroPose with no cloth chains. People far off move at a lower rate and unseen ones not at all.
     /// </summary>
     public class Townsfolk : MonoBehaviour
     {
@@ -48,10 +48,13 @@ namespace Emberstep
             _startled = 0.8f;
         }
 
+        internal TownImpact Impact { get; private set; }
+
         public bool Startled => _startled > 0.25f;
 
         void Awake()
         {
+            Impact = gameObject.AddComponent<TownImpact>();
             MotionLibrary.Has("idle"); // reads the files, and with them the joint order
             var names = MotionLibrary.Joints;
             int n = names.Length;
@@ -77,6 +80,7 @@ namespace Emberstep
 
         void LateUpdate()
         {
+            if (Impact.Held && _posed) return;
             _owed += Time.deltaTime;
             var cam = Camera.main;
             if (cam == null || _owed <= 0f) return;
@@ -114,6 +118,13 @@ namespace Emberstep
             if (holds == Prop.Staff) HoldStaff();
             else if (holds == Prop.Broom) HoldBroom();
             else if (holds == Prop.Crate) HoldCrate();
+            if (Impact.Down)
+            {
+                float fall = Impact.FallWeight;
+                var turn = Quaternion.Euler(-83f*fall, 0f, 12f*fall);
+                _pose.Hips.y = Mathf.Lerp(_pose.Hips.y,.22f,fall);
+                for (int i=0;i<_bones.Length;i++) _pose.Turn[i] = turn * _pose.Turn[i];
+            }
             Apply();
         }
 

@@ -264,7 +264,7 @@ namespace Emberstep
                     Combo.ResetLanding();
                     _vaultReady = Time.time + vaultCooldown;
                     _lastFight = _vaultStart = Time.time;
-                    _vaultTarget = LockTarget != null ? LockTarget : FindTarget(vaultRange + 1f, 32f)?.Body;
+                    _vaultTarget = ElementMark(vaultRange + 1f, 32f);
                     _vaultDirection = GetCameraRelativeDirection(Vector2.up);
                     WeaponDrawn = true;
                     CurrentAction = HeroActionState.HeavyMelee;
@@ -576,14 +576,16 @@ namespace Emberstep
 
         protected override void OnStrikeResolved(Move m, IStrikeTarget target, StrikeResult result)
         {
-            if (m.Sunfall && !Combo.Active && result == StrikeResult.Hit && (target is Duelist3D || target is TrainingDummy3D))
+            if (m.Sunfall && !Combo.Active && result == StrikeResult.Hit && (target is Duelist3D || target is TrainingDummy3D || target is TownImpact { Person: not null }))
             {
+                if (target == _snare) ReleaseBinding();
                 Combo.Launch(this, target, _vaultOrigin.y);
                 for (int i = 0; i < _openingCuts; i++) Combo.QueueStrike();
                 _openingCuts = 0;
-                _lock = target;
+                if (target is not TownImpact) _lock = target;
                 Invulnerable = true;
             }
+            if (target is TownImpact) return;
             if (result == StrikeResult.Hit || result == StrikeResult.Killed) GainEmber(m.Armored ? 0f : (m.Heavy ? 9f : 5f) / m.Hits);
             else if (result == StrikeResult.Blocked) GainEmber(2f / m.Hits);
             if (_finishing && (result == StrikeResult.Hit || result == StrikeResult.Killed)) FeelAndVfxManager.Instance?.SlowMotion(0.35f, 0.22f);
@@ -657,7 +659,12 @@ namespace Emberstep
             _lastFight = -99f;
         }
 
-        void OnSandboxReset() { Refresh(); Teleport(_home, _homeRotation); }
+        void OnSandboxReset()
+        {
+            Refresh();
+            Teleport(_home, _homeRotation);
+            foreach (var item in TownImpact.All) item.Restore();
+        }
 
         void OnDuelStarted(Fighter foe) => _lock = foe;
 
@@ -703,7 +710,9 @@ namespace Emberstep
                 }
                 Phase = StrikePhase.Recover;
                 FeelAndVfxManager.Instance?.PlayLandPuff(transform.position);
-                AudioSynthManager.Instance?.PlaySurfaceImpact(false);
+                // A missed launcher still leaves a damaging fire zone where the dash actually ended.
+                Fire.Ignite(transform.position, false);
+                FeelAndVfxManager.Instance?.SunfallImpact(transform.position + Vector3.up*.12f, false);
             }
             if (elapsed >= CurrentMove.Swing + CurrentMove.Recover) EndAction();
             return null;

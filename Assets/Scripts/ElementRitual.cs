@@ -63,7 +63,7 @@ namespace Emberstep
 
         void StartRitual()
         {
-            var mark = Nature == Element.Water && Snared != null ? Snared : AimTarget(11f);
+            var mark = Nature == Element.Water && Snared != null ? Snared : ElementMark(11f);
             Quake = Nature == Element.Earth;
             AbsorbedWall = Quake && WallRaised && Vector3.Distance(_wall.transform.position, transform.position) < 5f;
             if (AbsorbedWall)
@@ -71,33 +71,28 @@ namespace Emberstep
                 WallCenter = _wall.transform.position;
                 _wall.enabled = false;
             }
-            if (Quake && (mark == null || FlatDistance(mark) > 11f || !HasPath(Chest, mark.position + Vector3.up)))
-            {
-                if (AbsorbedWall) _wall.enabled = true;
-                GameLoop.Instance.Notify(CombatMoment.Denied, Chest);
-                return;
-            }
             Anchor = transform.position;
             if (Quake)
             {
-                Epicenter = new Vector3(mark.position.x, Anchor.y, mark.position.z);
-                foreach (var target in Targets)
+                Vector3 aim = mark == null ? AimElement(11f) : Vector3.ProjectOnPlane(mark.position-Anchor,Vector3.up).normalized;
+                if (aim.sqrMagnitude < .5f) aim = transform.forward;
+                float range = mark == null ? 6.5f : Mathf.Min(FlatDistance(mark),11f);
+                Epicenter = Anchor + aim * OpenDistance(Anchor+Vector3.up,aim,range,.15f);
+                foreach (var target in ElementTargets)
                 {
                     if (!CanCatch(target)) continue;
                     Vector3 start = target.Body.position;
                     if ((start - Epicenter).sqrMagnitude > 4.65f * 4.65f ||
-                        !HasPath(Epicenter + Vector3.up, start + Vector3.up) || !HasPath(Chest, start + Vector3.up)) continue;
+                        !HasPath(Epicenter + Vector3.up, ContactPoint(target,Epicenter + Vector3.up)) ||
+                        !HasPath(Chest,ContactPoint(target,Chest))) continue;
                     _caught.Add(new Catch { Target = target, Start = start });
-                }
-                if (_caught.Count == 0)
-                {
-                    if (AbsorbedWall) _wall.enabled = true;
-                    GameLoop.Instance.Notify(CombatMoment.Denied, Chest);
-                    return;
                 }
                 ReleaseBinding();
                 foreach (var c in _caught)
+                {
                     if (c.Target is Duelist3D foe) foe.BindElement();
+                    if (c.Target is TownImpact town) town.Held = true;
+                }
             }
             else
             {
@@ -135,7 +130,7 @@ namespace Emberstep
             GameLoop.Instance.Notify(Quake ? CombatMoment.Faultline : CombatMoment.Tidefall, Chest);
         }
 
-        bool CanCatch(IStrikeTarget target) => CanHit(target) && (target is TrainingDummy3D ||
+        bool CanCatch(IStrikeTarget target) => CanHit(target) && (target is TownImpact || target is TrainingDummy3D ||
             target is Duelist3D d && !d.Invulnerable && d.Captured == null);
 
         // Sweep the actual breaking front, so late arrivals can be caught and targets can leave its path.
@@ -143,7 +138,7 @@ namespace Emberstep
         {
             Vector3 front = WaveFront;
             Vector3 right = transform.right, forward = transform.forward;
-            foreach (var target in Targets)
+            foreach (var target in ElementTargets)
             {
                 if (!CanCatch(target) || Carried(target)) continue;
                 Vector3 start = target.Body.position;
@@ -151,10 +146,11 @@ namespace Emberstep
                 float along = Vector3.Dot(start - front, forward);
                 if (Mathf.Abs(across) > WaveSpan || Mathf.Abs(start.y-Anchor.y) > 2.6f ||
                     along > 1.12f || Vector3.Dot(start-_lastFront,forward) < -.68f ||
-                    Vector3.Dot(start-Anchor,forward) < 0f || !HasPath(Chest,start+Vector3.up)) continue;
+                    Vector3.Dot(start-Anchor,forward) < 0f || !HasPath(Chest,ContactPoint(target,Chest))) continue;
                 _caught.Add(new Catch { Target = target, Start = start, Frozen = target.Body == _primed });
                 if (_snare == target) ReleaseBinding();
                 if (target is Duelist3D foe) foe.BindElement();
+                if (target is TownImpact town) town.Held = true;
                 FeelAndVfxManager.Instance?.PlayLandPuff(start);
             }
             _lastFront = front;
@@ -191,7 +187,7 @@ namespace Emberstep
                 if (!Quake && RitualAge > .17f) SweepTide();
                 foreach (var c in _caught)
                 {
-                    if (!c.Target.CanBeStruck) continue;
+                    if (!c.Target.CanBeStruck || c.Target is TownImpact { Person: null }) continue;
                     if (!Quake)
                     {
                         Vector3 ride = RideTide(c.Start);
@@ -214,7 +210,7 @@ namespace Emberstep
                 if (ImpactAge >= 0f)
                 {
                     _struck = true;
-                    bool connected = _caught.Count > 0;
+                    bool connected = _caught.Exists(c => c.Target is not TownImpact);
                     ReleaseCaught(true);
                     if (Quake) Guard = maxGuard;
                     else if (connected) Health = Mathf.Min(maxHealth, Health + 22f);
@@ -242,9 +238,11 @@ namespace Emberstep
                     foe.UnbindElement();
                 }
                 else c.Target.Body.position = c.Start;
+                if (c.Target is TownImpact town) town.Held = false;
                 if (!hit || !c.Target.CanBeStruck) continue;
                 _collapse.Damage = (Quake ? (AbsorbedWall ? 116 : 96) : 84) + (_command ? 14 : 0) + (!Quake && c.Frozen ? 20 : 0);
                 var result = Land(_collapse, c.Target, c.Target.Body.position + Vector3.up * .65f, Vector3.down);
+                if (result == StrikeResult.Hit) StaggerTarget(c.Target, Quake ? 1.96f : 1.28f);
                 if (!Quake && result == StrikeResult.Hit && c.Target is Duelist3D soaked)
                     soaked.Shove(transform.forward, 10f);
             }

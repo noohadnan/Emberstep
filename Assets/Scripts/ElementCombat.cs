@@ -53,6 +53,57 @@ namespace Emberstep
         readonly Move _supportHit = new Move { Armored = true };
         readonly Move _flash = new Move { Flash = true, Armored = true, Heavy = true, GuardDamage = 27f };
 
+        readonly List<IStrikeTarget> _nearby = new();
+        int _gatherFrame = -1;
+
+        // Town residents and props can be hit, but never become automatic duel locks or yield score.
+        internal List<IStrikeTarget> ElementTargets
+        {
+            get
+            {
+                if (_gatherFrame == Time.frameCount) return _nearby;
+                _gatherFrame = Time.frameCount;
+                _nearby.Clear();
+                _nearby.AddRange(Targets);
+                Vector3 origin = transform.position;
+                foreach (var item in TownImpact.All)
+                    if (item.CanBeStruck && (item.Body.position-origin).sqrMagnitude < 24f*24f)
+                        _nearby.Add(item);
+                return _nearby;
+            }
+        }
+
+        internal static Vector3 ContactPoint(IStrikeTarget target, Vector3 from) =>
+            target is TownImpact { Person: null } item ? item.Surface(from) : target.Body.position + Vector3.up;
+
+        Transform ElementMark(float range, float cone = 46f)
+        {
+            if (LockTarget != null) return LockTarget;
+            Vector3 forward = GetCameraRelativeDirection(Vector2.up);
+            float best = float.MaxValue;
+            Transform pick = null;
+            foreach (var target in ElementTargets)
+            {
+                if (!CanHit(target)) continue;
+                Vector3 gap = Vector3.ProjectOnPlane(target.Body.position - transform.position,Vector3.up);
+                if (gap.sqrMagnitude > range*range || gap.sqrMagnitude < .001f) continue;
+                float angle = Vector3.Angle(gap,forward);
+                bool town = target is TownImpact;
+                if (angle > (town ? Mathf.Min(15f,cone) : cone)) continue;
+                float score = angle * .31f + gap.magnitude*.24f + (town ? 1.25f : 0f);
+                if (score >= best || !HasPath(Chest,ContactPoint(target,Chest))) continue;
+                best = score;
+                pick = target.Body;
+            }
+            return pick;
+        }
+
+        internal static void StaggerTarget(IStrikeTarget target, float seconds)
+        {
+            if (target is Duelist3D foe) foe.Stun(seconds);
+            if (target is TownImpact town) town.Stun(seconds);
+        }
+
         void ClearElements()
         {
             ReleaseBinding();
@@ -80,7 +131,7 @@ namespace Emberstep
 
         Vector3 AimElement(float range)
         {
-            Transform mark = LockTarget != null ? LockTarget : FindTarget(range, 46f)?.Body;
+            Transform mark = ElementMark(range);
             Vector3 aim = mark == null ? GetCameraRelativeDirection(Vector2.up) :
                 Vector3.ProjectOnPlane(mark.position - transform.position, Vector3.up);
             return aim.sqrMagnitude < .001f ? transform.forward : aim.normalized;
@@ -108,6 +159,7 @@ namespace Emberstep
         void ReleaseBinding()
         {
             if (_snare is Duelist3D foe && foe != null) foe.UnbindElement();
+            if (_snare is TownImpact town && town != null) town.Held = false;
             _snare = null;
             _freezeQueued = Frozen = false;
         }
@@ -156,7 +208,7 @@ namespace Emberstep
             {
                 // Leave both fighters on their own side when raising the wall in melee range.
                 _wallDistance = 1.45f;
-                foreach (var target in Targets)
+                foreach (var target in ElementTargets)
                 {
                     if (!CanHit(target)) continue;
                     Vector3 gap = target.Body.position - transform.position;
@@ -197,7 +249,7 @@ namespace Emberstep
             _freezeQueued = false;
             if (Nature == Element.Fire)
             {
-                Transform mark = AimTarget(11f);
+                Transform mark = ElementMark(11f);
                 if (mark != null) _castLimit = Mathf.Min(_castLimit, FlatDistance(mark));
             }
             _supportReady = Time.time + (Nature == Element.Earth ? 7f : Nature == Element.Lightning ? 5f : 4f);
@@ -258,11 +310,16 @@ namespace Emberstep
                 CastTravel = Mathf.Lerp(start, _castLimit, Mathf.InverseLerp(.10f, CastLife - .21f, CastAge));
             }
             float width = FrontWidth(CastTravel);
-            for (int i = Targets.Count - 1; i >= 0; i--)
+            IStrikeTarget first = null;
+            float nearest = float.PositiveInfinity;
+            Vector3 source = CastOrigin + Vector3.up;
+            var targets = ElementTargets;
+            for (int i = targets.Count - 1; i >= 0; i--)
             {
-                var target = Targets[i];
+                var target = targets[i];
                 if (!CanHit(target) || _supportHits.Contains(target) || Combo.Victim == target.Body || Carried(target)) continue;
-                Vector3 gap = target.Body.position - CastOrigin;
+                Vector3 point = ContactPoint(target,source);
+                Vector3 gap = point - source;
                 if (Mathf.Abs(gap.y) > 2.25f) continue;
                 gap.y = 0f;
                 float along = Vector3.Dot(gap, CastForward);
@@ -272,41 +329,60 @@ namespace Emberstep
                 }
                 else if (CastElement == Element.Fire && _pulse > 0)
                 {
-                    if ((target.Body.position - Convergence).sqrMagnitude > 3.15f * 3.15f ||
-                        !HasPath(Convergence + Vector3.up, target.Body.position + Vector3.up)) continue;
+                    if ((point - (Convergence + Vector3.up)).sqrMagnitude > 3.15f * 3.15f ||
+                        !HasPath(Convergence + Vector3.up, point)) continue;
                 }
                 else if (along < previous - .75f || along > CastTravel + .55f ||
                     Mathf.Abs(Vector3.Dot(gap, Vector3.Cross(Vector3.up, CastForward))) > width + .26f) continue;
-                if (OpenDistance(CastOrigin + Vector3.up, gap.normalized, gap.magnitude) + .08f < gap.magnitude) continue;
-                _supportHits.Add(target);
-                _supportHit.Heavy = CastElement == Element.Earth || (CastElement == Element.Fire && _pulse > 0);
-                _supportHit.Damage = CastElement switch
+                if (!HasPath(source,point)) continue;
+                // A single water lash can graze props but only catches the first body it reaches.
+                if (CastElement == Element.Water && target is not TownImpact { Person: null })
                 {
-                    Element.Fire => _pulse == 0 ? 10 : 36, Element.Earth => 36, Element.Water => 18, _ => 7
-                };
-                _supportHit.GuardDamage = CastElement == Element.Earth ? 70f : _supportHit.Heavy ? 26f : 6f;
-                Vector3 point = target.Body.position + Vector3.up;
-                var result = Land(_supportHit, target, point, gap.normalized + Vector3.up * .34f);
-                if (result == StrikeResult.Hit && CastElement == Element.Fire && _pulse > 0 &&
-                    (Kindled == null || target.Body == LockTarget || target is Duelist3D))
-                {
-                    _kindled = target;
-                    _kindledUntil = Time.time + 2.5f;
+                    float distance = gap.sqrMagnitude;
+                    if (distance < nearest) { first = target; nearest = distance; }
+                    continue;
                 }
-                if (result == StrikeResult.Hit && target is Duelist3D foe && _supportHit.Heavy)
-                    foe.Shove(CastForward, CastElement == Element.Earth ? 10f : 7f);
-                if (result == StrikeResult.Hit && CastElement == Element.Water)
-                {
-                    Guard = Mathf.Min(maxGuard, Guard + 16f);
-                    _snare = target;
-                    _bindStart = Time.time;
-                    _bindEnd = Time.time + 1.28f;
-                    if (target is Duelist3D caught) caught.BindElement();
-                    CastTravel = along;
-                    CastAge = CastLife;
-                    break;
-                }
+                HitSupport(target,point,gap);
             }
+            if (first == null) return;
+            Vector3 delta = first.Body.position - CastOrigin;
+            if (HitSupport(first,first.Body.position + Vector3.up,delta) != StrikeResult.Hit) return;
+            if (first is not TownImpact) Guard = Mathf.Min(maxGuard, Guard + 16f);
+            _snare = first;
+            _bindStart = Time.time;
+            _bindEnd = Time.time + 1.28f;
+            if (first is Duelist3D caught) caught.BindElement();
+            if (first is TownImpact captured) captured.Held = true;
+            CastTravel = Vector3.Dot(delta,CastForward);
+            CastAge = CastLife;
+        }
+
+        StrikeResult HitSupport(IStrikeTarget target, Vector3 point, Vector3 gap)
+        {
+            _supportHits.Add(target);
+            _supportHit.Heavy = CastElement == Element.Earth || (CastElement == Element.Fire && _pulse > 0);
+            _supportHit.Damage = CastElement switch
+            {
+                Element.Fire => _pulse == 0 ? 10 : 36, Element.Earth => 36, Element.Water => 18, _ => 7
+            };
+            _supportHit.GuardDamage = CastElement == Element.Earth ? 70f : _supportHit.Heavy ? 26f : 6f;
+            var result = Land(_supportHit, target, point, gap.normalized + Vector3.up * .34f);
+            if (result == StrikeResult.Hit)
+            {
+                if (CastElement == Element.Earth) StaggerTarget(target,1.38f);
+                if (CastElement == Element.Fire && _pulse > 0) StaggerTarget(target,1.02f);
+                if (CastElement == Element.Lightning && (_pulse == 1 || _pulse == 5))
+                    StaggerTarget(target, _pulse == 1 ? .59f : .92f);
+            }
+            if (result == StrikeResult.Hit && CastElement == Element.Fire && _pulse > 0 &&
+                (Kindled == null || target.Body == LockTarget || target is Duelist3D))
+            {
+                _kindled = target;
+                _kindledUntil = Time.time + 2.5f;
+            }
+            if (result == StrikeResult.Hit && target is Duelist3D foe && _supportHit.Heavy)
+                foe.Shove(CastForward, CastElement == Element.Earth ? 10f : 7f);
+            return result;
         }
 
         internal float FrontWidth(float distance) => CastElement switch
@@ -348,7 +424,7 @@ namespace Emberstep
             _flashStart = _lastFight = Time.time;
             _vaultReady = Time.time + vaultCooldown;
             FlashOrigin = FlashEnd = transform.position;
-            var mark = LockTarget != null ? LockTarget : FindTarget(10f, chained ? 180f : 48f)?.Body;
+            var mark = ElementMark(10f, chained ? 180f : 48f);
             Vector3 aim = mark == null ? AimElement(10f) : Vector3.ProjectOnPlane(mark.position - FlashOrigin, Vector3.up).normalized;
             if (aim.sqrMagnitude < .5f) aim = transform.forward;
             float range = mark == null ? 7f : Mathf.Clamp(FlatDistance(mark) + 1.85f, 2.2f, 10f);
@@ -396,17 +472,20 @@ namespace Emberstep
                 Vector3.up * (FlashOrigin.y + hop - from.y - .025f));
             _flashCovered = travel;
             FlashEnd = transform.position;
-            for (int i = Targets.Count - 1; i >= 0; i--)
+            var targets = ElementTargets;
+            for (int i = targets.Count - 1; i >= 0; i--)
             {
-                var target = Targets[i];
+                var target = targets[i];
                 if (!CanHit(target) || _flashHits.Contains(target)) continue;
-                Vector3 center = target.Body.position + Vector3.up;
+                Vector3 center = ContactPoint(target,from + Vector3.up);
                 Vector3 a = from + Vector3.up, segment = FlashEnd - from;
                 Vector3 near = a + segment * Mathf.Clamp01(Vector3.Dot(center - a, segment) / Mathf.Max(.0001f, segment.sqrMagnitude));
                 Vector3 gap = center - near;
                 if (gap.magnitude > 1.63f || OpenDistance(near, gap.normalized, gap.magnitude) + .06f < gap.magnitude) continue;
                 _flashHits.Add(target);
                 var result = Land(_flash, target, center, _rushDirection);
+                if (result == StrikeResult.Hit && (Flashes == 8 || Flashes == 1 && Energized))
+                    StaggerTarget(target, Flashes == 8 ? 1.56f : .94f);
                 if (result != StrikeResult.Missed && result != StrikeResult.Evaded)
                     FeelAndVfxManager.Instance?.BladeImpact(center, _rushDirection, Flashes == 8, result == StrikeResult.Blocked);
             }

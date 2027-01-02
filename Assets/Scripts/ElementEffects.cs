@@ -198,7 +198,7 @@ namespace Emberstep
                 Vector3 end = center + radial * (1.4f + Hash(seed+i) * 1.1f + pulse) - Up * .9f;
                 Bolt(center + radial * .23f, end, seed + i*101, .088f + pulse * .065f, fade * (.6f + .4f * pulse), i%2 == 0);
             }
-            foreach (var target in Fighter.Targets)
+            foreach (var target in _hero.ElementTargets)
             {
                 if (!_hero.CanHit(target)) continue;
                 Vector3 p = target.Body.position + Up;

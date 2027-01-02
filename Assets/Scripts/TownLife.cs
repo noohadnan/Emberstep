@@ -6,7 +6,7 @@ namespace Emberstep
     /// <summary>
     /// Brings the walled town to life: villagers walking their routes and stopping on the way, people at work who turn to a passing hero,
     /// drifting autumn maple leaves around the hero, soaring birds above the rooftops, and warm forge hearth embers.
-    /// NPCs are purely atmospheric and never implement IStrikeTarget.
+    /// Routes pause while an elemental effect controls the character.
     /// </summary>
     public class TownLife : MonoBehaviour
     {
@@ -30,6 +30,7 @@ namespace Emberstep
             public Quaternion baseRotation;
             public float phase;
             public bool lookAtHero = true;
+            [NonSerialized] public Townsfolk body;
         }
 
         struct SkyBird
@@ -65,6 +66,8 @@ namespace Emberstep
         void Awake()
         {
             StrikeProp.Prepare(GameObject.Find("Arena_CircularCourtyard/Environment/Props"));
+            foreach (var npc in stationaryNpcs)
+                if (npc?.root != null) npc.body = npc.root.GetComponent<Townsfolk>();
             CreateAmbientLeaves();
             CreateSkyBirds();
             CreateForgeAmbience();
@@ -103,6 +106,7 @@ namespace Emberstep
             {
                 var w = walkers[i];
                 if (w == null || w.root == null || w.route == null || w.route.Length == 0) continue;
+                if (w.body != null && w.body.Impact.Stopped) { w.body.Pace = w.pace = 0f; continue; }
                 int idx = Mathf.Clamp(w.index, 0, w.route.Length - 1);
                 Vector3 pos = w.root.position, way = w.route[idx] - pos;
                 way.y = 0f;
@@ -150,6 +154,7 @@ namespace Emberstep
             {
                 var s = stationaryNpcs[i];
                 if (s == null || s.root == null || !s.lookAtHero) continue;
+                if (s.body != null && s.body.Impact.Stopped) continue;
                 Quaternion want = s.baseRotation;
                 Vector3 toHero = heroPos - s.root.position;
                 toHero.y = 0f;

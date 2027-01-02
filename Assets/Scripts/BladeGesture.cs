@@ -15,6 +15,9 @@ namespace Emberstep
         float _threshold;
         public bool Crossed { get; private set; }
         public int Stroke { get; private set; }
+        public int LeadHand { get; private set; }
+        public bool PairedCut { get; private set; }
+        public bool Traces(int hand) => PairedCut || hand == LeadHand;
         public float Weight { get; private set; }
         public float Progress { get; private set; }
         public Vector2 Aim { get; private set; }
@@ -61,7 +64,7 @@ namespace Emberstep
         // A quick tap still plays a normal combo. A flick finishes its arc after release.
         public bool Sample(Mouse mouse, float sensitivity, bool dual, bool ready, bool danger)
         {
-            _threshold = danger ? 0.047f : 0.105f;
+            _threshold = danger ? .047f : dual ? .14f : .105f;
             _input = _released ? Vector2.zero : mouse.delta.ReadValue() * sensitivity;
             if (!_released && dual && mouse.rightButton.wasPressedThisFrame) Crossed = !Crossed;
             _released |= !mouse.leftButton.isPressed;
@@ -96,6 +99,9 @@ namespace Emberstep
                 _counter = danger;
                 Step = 0f;
                 _axis = _pending.normalized;
+                // Decide at commitment. A mid-cut toggle cannot drag the other hand across the body.
+                PairedCut = weapon.Dual && (Crossed || danger);
+                LeadHand = !weapon.Dual || PairedCut ? 0 : Mathf.Abs(_axis.x) < .34f ? Stroke % 2 : _axis.x < 0 ? 0 : 1;
                 _pending = _bend = Vector2.zero;
                 _active = true;
                 _spent = false;
@@ -104,6 +110,12 @@ namespace Emberstep
                 _windup = (Linked ? .025f : .052f) + swing * .16f;
                 _swing = 0.085f + swing * 0.55f;
                 _recovery = 0.065f + swing * 0.27f;
+                if (weapon.Dual)
+                {
+                    _windup = Linked ? .054f : .10f;
+                    _swing = PairedCut ? .24f : .193f;
+                    _recovery = .155f;
+                }
                 // A glint gives a quick, compact counter that stays out through the incoming swing.
                 if (_counter) { _windup = 0.044f; _swing = 0.38f; _recovery = 0.13f; }
                 Stroke++;
@@ -131,7 +143,7 @@ namespace Emberstep
             Progress = Mathf.Clamp01((age - _windup) / _swing);
             // Perpendicular travel bends the arc. A hard reversal queues the next stroke.
             if (!start && Progress < 1f && Vector2.Dot(_input.normalized, _axis) > -0.35f)
-                _bend = Vector2.ClampMagnitude(_bend + _input - _axis * Vector2.Dot(_axis, _input), 0.48f);
+                _bend = Vector2.ClampMagnitude(_bend + _input - _axis * Vector2.Dot(_axis, _input), weapon.Dual ? .24f : .48f);
             Mirror = Mathf.MoveTowards(Mirror, Crossed ? -1f : 1f, dt * 17f);
             float arc = Mathf.SmoothStep(-1f, 1f, Progress);
             Step = _counter ? 0f : Mathf.SmoothStep(0f, 1f, (age - _windup * .36f) / (_windup * .64f + _swing * .56f));
@@ -139,7 +151,7 @@ namespace Emberstep
             if (_counter) Aim = Aim * 0.45f + Vector2.up * 0.32f;
             Cutting = !_spent && Progress > 0.03f && previous < 0.97f;
             float recover = (age - _windup - _swing) / _recovery;
-            float raised = Linked ? 1f : Mathf.SmoothStep(0f, 1f, age / _windup);
+            float raised = Linked && !weapon.Dual ? 1f : Mathf.SmoothStep(0f, 1f, age / _windup);
             Weight = raised * (1f - Mathf.SmoothStep(0f, 1f, recover));
             if (recover >= 1f)
             {

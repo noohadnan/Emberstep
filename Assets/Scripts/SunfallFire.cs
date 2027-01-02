@@ -36,15 +36,20 @@ namespace Emberstep
             while (_ticks < Damage.Length && Age >= (_ticks + 1) * Interval)
             {
                 int damage = Damage[_ticks++] + (Empowered ? 3 : 0);
-                for (int i = Fighter.Targets.Count - 1; i >= 0; i--)
+                var targets = hero.ElementTargets;
+                for (int i = targets.Count - 1; i >= 0; i--)
                 {
-                    var target = Fighter.Targets[i];
+                    var target = targets[i];
                     if (!hero.CanHit(target)) continue;
-                    Vector3 gap = target.Body.position - Center;
+                    Vector3 gap = target is TownImpact { Person: null } item
+                        ? item.Surface(Center + Vector3.up * .35f) - (Center + Vector3.up * .35f)
+                        : target.Body.position - Center;
                     if (Mathf.Abs(gap.y) > 0.85f || gap.x * gap.x + gap.z * gap.z > Radius * Radius) continue;
                     if (Blocked(gap)) continue;
                     Vector3 point = target.Body.position + Vector3.up * 0.65f;
-                    if (target is Duelist3D foe) foe.Burn(damage, point);
+                    if (target is TownImpact town)
+                        town.ReceiveStrike(new Strike { By = hero, Damage = damage, Point = point, Direction = gap.normalized });
+                    else if (target is Duelist3D foe) foe.Burn(damage, point);
                     else if (target is TrainingDummy3D dummy) dummy.Burn(damage, point);
                 }
             }

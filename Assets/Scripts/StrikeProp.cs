@@ -43,6 +43,7 @@ namespace Emberstep
                 var prop = root.gameObject.AddComponent<StrikeProp>();
                 prop._rest = root.localRotation;
                 prop.enabled = false;
+                root.gameObject.AddComponent<TownImpact>();
             }
         }
 

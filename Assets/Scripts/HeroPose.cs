@@ -271,7 +271,7 @@ namespace Emberstep
         {
             float t = blade.Progress;
             float weight = blade.Weight;
-            float drive = blade.Countering ? .16f : .82f;
+            float drive = blade.Countering ? .16f : _hero.Weapon.Dual ? .33f : .82f;
             _strokeClip.Sample(Mathf.Lerp(_strokeClip.Start, _strokeClip.End, t + .24f * t * (1f - t)), _strokePose);
             float body = drive * weight;
             float foot = body * (1f - Mathf.InverseLerp(.05f, 1.65f, _pace.magnitude));
@@ -287,7 +287,50 @@ namespace Emberstep
             // Carry the ready grip with the changed ribcage until the hands extend.
             Vector3 shift = Reach(_pose) - Reach(_stand);
             for (int k = 0; k < (_hero.Weapon.Dual ? 2 : 1); k++) _pose.HiltAt[k] += shift;
-            GuidedCut(blade.Aim, blade.Mirror, blade.Lead, weight, 0f, blade);
+            if (_hero.Weapon.Dual) TwinCut(blade, weight);
+            else GuidedCut(blade.Aim, blade.Mirror, blade.Lead, weight, 0f, blade);
+        }
+
+        // Keep the spare blade inside the shoulder line. The attacking wrist leads the tip
+        // through contact, then folds back instead of pulling both elbows straight.
+        void TwinCut(BladeGesture blade, float weight)
+        {
+            float t = blade.Progress;
+            float reach = Mathf.Sin(t * Mathf.PI);
+            float lead = blade.LeadHand == 0 ? 1f : -1f;
+            float yaw = blade.PairedCut ? 0f : lead * Mathf.SmoothStep(19f, -27f, t);
+            _stand.CopyFrom(_pose);
+            _pose.Hips += new Vector3(.043f * lead * reach, -.068f, .086f * reach) * weight;
+            for (int i = 0; i <= HeadIndex; i++)
+            {
+                float share = i <= ChestIndex ? .38f + .20f * i : 1f - (i-ChestIndex)*.27f;
+                var turn = Quaternion.Euler(7f + 6f*reach, yaw, -lead*reach*6f);
+                _pose.Turn[i] = Quaternion.Slerp(Quaternion.identity, turn, share*weight) * _pose.Turn[i];
+            }
+            Rebase(_stand, 1f);
+            Vector3 chest = Reach(_pose);
+            for (int k=0;k<2;k++)
+            {
+                float side = k==0 ? 1f : -1f;
+                Vector2 a = blade.Aim;
+                bool cutting = blade.Traces(k);
+                if (blade.PairedCut && k!=blade.LeadHand) a.x = -a.x;
+                float lane = blade.PairedCut ? side*.091f : 0f;
+                float angle = Mathf.Clamp(a.x*53f - side*10f, -62f, 62f);
+                float pitch = Mathf.Clamp(a.y*39f - 6f + lane*48f, -44f, 43f);
+                Vector3 hand = new Vector3(side*.215f+a.x*.155f,
+                    -.135f+lane+.195f*a.y, .285f+.234f*reach);
+                if (!cutting)
+                {
+                    hand = new Vector3(side*(.221f+.066f*reach), -.205f+.056f*reach, .257f);
+                    angle = -side*23f;
+                    pitch = 43f-12f*reach;
+                }
+                Vector3 grip = Vector3.Lerp(Grip(_pose,k),chest+hand,weight);
+                _pose.HiltTurn[k] = Quaternion.Slerp(_pose.HiltTurn[k],
+                    Quaternion.Euler(90f-pitch,angle,side*(cutting?12f:33f)),weight);
+                _pose.HiltAt[k] += grip - Grip(_pose,k);
+            }
         }
 
         // Lean into a push-off, then settle over the support foot. The hands follow the ribcage.
@@ -431,10 +474,9 @@ namespace Emberstep
                 _pose.HiltTurn[k] = Quaternion.Euler(90f - pitch, yaw, 0f);
                 _pose.HiltAt[k] += grip - Grip(_pose, k);
             }
-            if (w == Armory.Greatsword)
-                RotateBody(Quaternion.AngleAxis(360f * combo.Ease(.81f, 1.45f), Vector3.right));
-            else if (w == Armory.Naginata)
-                RotateBody(Quaternion.AngleAxis(360f * combo.Ease(.65f, 1.055f), Vector3.up));
+            // Bank into the pass. Keep both feet under the hips when changing direction.
+            float bank = Mathf.Sin((combo.Age-SunfallCombo.Cross)*7f) * (1f-combo.Accent);
+            RotateBody(Quaternion.Euler(air*(8f+coil*8f),0f,air*bank*16f));
         }
 
         void VaultPose()
