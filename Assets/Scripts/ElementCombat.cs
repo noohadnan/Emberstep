@@ -45,6 +45,7 @@ namespace Emberstep
         float _flashStart = -99f;
         int _pulse;
         bool _extra, _repeat;
+        int _openingCuts;
         Vector3 _rushDirection;
         BoxCollider _wall;
         readonly RaycastHit[] _obstacles = new RaycastHit[24];
@@ -145,7 +146,7 @@ namespace Emberstep
                 CastTravel = _wallDistance;
                 _castLimit = OpenDistance(CastOrigin + Vector3.up, CastForward, 9f, .33f);
                 GameLoop.Instance.Notify(CombatMoment.RampartPush, CastOrigin);
-                AudioSynthManager.Instance?.PlayHeavyGroundImpact();
+                AudioSynthManager.Instance?.PlayTerrain(ElementAudio.Cue.Split, .68f);
                 return true;
             }
             if (SupportWait > 0f) return true;
@@ -246,6 +247,7 @@ namespace Emberstep
             {
                 if (_pulse >= 5 || CastAge < .06f + _pulse * .45f) return;
                 _pulse++;
+                AudioSynthManager.Instance?.PlayTerrain(ElementAudio.Cue.Arc, .62f);
                 _supportHits.Clear();
                 CastOrigin = transform.position;
             }
@@ -318,6 +320,7 @@ namespace Emberstep
             if (!Playing) return;
             if (Channeling) { CommandDrop(); return; }
             if (Flashing) { _repeat = Flashes < 8; return; }
+            if (CurrentMove?.Sunfall == true) { ExtraStrike(); return; }
             Ask(Want.Sunfall);
             if (CanChain) _wantUntil = _chainDeadline;
         }
@@ -329,7 +332,7 @@ namespace Emberstep
             if (Flashing) { _extra = true; return true; }
             if (CurrentMove?.Sunfall != true || Phase == StrikePhase.Recover) return false;
             if (Combo.Active) Combo.QueueStrike();
-            else _extra = true;
+            else _openingCuts = Mathf.Min(3, _openingCuts + 1);
             return true;
         }
 
@@ -364,6 +367,7 @@ namespace Emberstep
             _flash.Clip = Weapon.Lights[(Flashes - 1) % Weapon.Lights.Length].Clip;
             _flash.Damage = (Flashes == 8 ? 36 : 17) + (Energized ? 5 : 0);
             CurrentMove = _flash;
+            if (!chained) AudioSynthManager.Instance?.PlayElement(Element.Lightning);
             GameLoop.Instance.Notify(CombatMoment.Stormstep, Chest);
         }
 
@@ -380,7 +384,8 @@ namespace Emberstep
             if (Phase == StrikePhase.Windup)
             {
                 Phase = StrikePhase.Swing;
-                AudioSynthManager.Instance?.PlayElement(Element.Lightning);
+                AudioSynthManager.Instance?.PlayTerrain(Flashes == 8 ? ElementAudio.Cue.Thunder : ElementAudio.Cue.Bolt,
+                    Flashes == 8 ? .95f : Flashes == 1 ? .80f : .54f);
             }
             Invulnerable = true;
             PhaseProgress = Mathf.Clamp01(elapsed / duration);

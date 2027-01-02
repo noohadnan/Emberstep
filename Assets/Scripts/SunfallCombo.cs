@@ -74,14 +74,15 @@ namespace Emberstep
         Vector3 _origin, _start;
         float _ground;
         int _hits;
-        bool _queued, _bonusHit;
+        bool _bonusHit;
+        public int Queued { get; private set; }
         float _bonusClock;
         const float BonusDuration = .245f;
         public bool Extra => _bonusClock > 0f;
         public float ExtraTime => Mathf.Clamp01(_bonusClock / BonusDuration);
         public int ExtraCount { get; private set; }
-        public bool CanStrike => Active && Age < Chop && ExtraCount < 3 && !_queued;
-        public void QueueStrike() { if (CanStrike) _queued = true; }
+        public bool CanStrike => Active && Age < Chop && ExtraCount + Queued < 3 && _hits + Queued < _sequence.Length;
+        public void QueueStrike() { if (CanStrike) Queued++; }
 
         // The paired motion holds at contact while the player cuts back across the same target.
         public Vector2 ReturnCut(Vector2 at, int hand)
@@ -116,7 +117,7 @@ namespace Emberstep
             _airCut.Damage = 30 / _sequence.Length;
             _hits = ExtraCount = 0;
             _bonusClock = 0f;
-            _queued = false;
+            Queued = 0;
             LastHit = -1f;
             Landed = false;
             if (_foe != null) _foe.Launch(this);
@@ -248,9 +249,10 @@ namespace Emberstep
             Vector3 cut = _hero.transform.right * beat.Axis.x + Vector3.up * beat.Axis.y;
             if (beat.Thrust) cut = _hero.transform.forward;
             _hero.Land(_airCut, _target, body, cut);
-            if (_queued)
+            if (Queued > 0)
             {
-                _queued = _bonusHit = false;
+                Queued--;
+                _bonusHit = false;
                 _bonusClock = .0001f;
                 ExtraCount++;
                 AudioSynthManager.Instance?.PlayLightSwing();

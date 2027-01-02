@@ -257,7 +257,7 @@ namespace Emberstep
                     if (VaultWait > 0f && !CanChain) return true;
                     if (Nature == Element.Lightning) { StartFlash(); return true; }
                     if (Nature == Element.Water || Nature == Element.Earth) { StartRitual(); return true; }
-                    _extra = false;
+                    _openingCuts = 0;
                     Interrupt();
                     Blade.Cancel();
                     _finishing = false;
@@ -579,8 +579,8 @@ namespace Emberstep
             if (m.Sunfall && !Combo.Active && result == StrikeResult.Hit && (target is Duelist3D || target is TrainingDummy3D))
             {
                 Combo.Launch(this, target, _vaultOrigin.y);
-                if (_extra) Combo.QueueStrike();
-                _extra = false;
+                for (int i = 0; i < _openingCuts; i++) Combo.QueueStrike();
+                _openingCuts = 0;
                 _lock = target;
                 Invulnerable = true;
             }

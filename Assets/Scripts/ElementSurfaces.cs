@@ -69,49 +69,6 @@ namespace Emberstep
             }
         }
 
-        void Whip(float age, float fade)
-        {
-            Vector3 f = _hero.CastForward, side = Vector3.Cross(Up, f);
-            Vector3 from = _hero.Pose != null ? _hero.Pose.Palm : _hero.Chest;
-            Vector3 to = _hero.CastOrigin + f * _hero.CastTravel + Up;
-            for(int k=0;k<3;k++)
-            for(int j=0;j<=48;j++)
-            {
-                float t = j/48f, wave = Mathf.Sin(t*Mathf.PI);
-                float a = t*7f-age*12f + k*2.094f;
-                Vector3 curl = side * Mathf.Cos(a) + Up * Mathf.Sin(a);
-                Vector3 p = Vector3.Lerp(from,to,t) + curl*(wave*.42f+.08f) + side*(wave*.68f);
-                Pair(j==0,p,(Up + curl*.7f)*(.11f+.23f*t),t*6,1,k,Color.white,fade);
-            }
-            Illuminate(to,Foam,1.45f*fade,3f);
-        }
-
-        void Spiral(Vector3 foot,float height,float radius,float phase,float turns,float width,float fade)
-        {
-            for(int j=0;j<=84;j++)
-            {
-                float u=j/84f, a=phase+turns*6.283f*u;
-                Vector3 radial = Radial(a);
-                Vector3 p=foot+Up*(height*u)+radial*(radius*(.84f+.16f*Mathf.Cos(6.28f*u)));
-                Pair(j==0,p,(Up+radial*.64f)*width*Mathf.Sin(u*3.14159f),u*16,1,phase*.15f,Color.white,fade);
-            }
-        }
-
-        void Binding()
-        {
-            float t = _hero.BindAge, fade = Ease(_hero.BindLeft/.22f);
-            float ice = _hero.Frozen ? Ease(t/.23f) : 0f;
-            Vector3 foot = _hero.Snared.position;
-            Spiral(foot,1.98f,.73f,t*8,2.3f,.29f,fade*(1f-ice*.86f));
-            if (_hero.Frozen)
-                for(int i=0;i<10;i++)
-                {
-                    Vector3 dir = Radial(i*.6283f);
-                    Crystal(foot + dir*.39f, (dir*.33f + Up*(.8f+Hash(i)*1.25f))*ice*fade, .22f*ice*fade, i);
-                }
-            Illuminate(foot+Up,Foam,(2f+2f*ice)*fade,3f);
-        }
-
         void Crystal(Vector3 root,Vector3 length,float r,int seed)
         {
             if (r < .003f) return;
@@ -131,65 +88,6 @@ namespace Emberstep
             Streak(root+length*.82f,root+length*1.12f,r*.36f,Foam,.84f);
         }
 
-        void Bloom()
-        {
-            float age=_hero.RitualAge, lift=_hero.Lift, ice=_hero.Crown, t=_hero.ImpactAge;
-            Vector3 foot=_hero.Epicenter, center=foot+Up*(_hero.Altitude+.98f);
-            float fade=1f-Ease((t-.34f)/.47f);
-            // Release the petals in midair before the target falls through them.
-            if (_hero.Drop > 0 && t < .49f)
-            {
-                float flight = t + .24f;
-                for(int j=0;j<44;j++)
-                {
-                    Vector3 dir=Radial(j*2.4f);
-                    Vector3 p=foot+Up*3.54f+dir*(.62f+flight*(2f+Hash(j)*5f));
-                    p+=Up*(Hash(j+42)*2f-1f+flight*(Hash(j)*3f-10f*flight));
-                    float size=1f-Ease((t-.14f)/.35f);
-                    Crystal(p,(dir*Mathf.Cos(j+flight*9f)+Up*Mathf.Sin(j+flight*9f))*.76f*size,.133f*size,j);
-                }
-            }
-            if(t<0f)
-            {
-                float shell=1f-Ease(Mathf.Sqrt(_hero.Drop)*3.3f);
-                for(int k=0;k<3;k++)
-                {
-                    float a=age*5.8f+k*2.094f;
-                    Spiral(foot,1.7f+_hero.Altitude,2.86f-1.54f*lift,a,1.15f,.61f, Ease(age/.26f)*(1f-.78f*ice));
-                    for(int j=0;j<=48;j++)
-                    {
-                        float u=j/48f, theta=(u-.5f)*Mathf.PI;
-                        Vector3 p=center+Radial(a+u*7f)*(1.19f*Mathf.Cos(theta))+Up*(1.37f*Mathf.Sin(theta));
-                        Pair(j==0,p,Up*(.45f*Mathf.Cos(theta)),u*8,1,k,Color.white,lift*.84f*shell);
-                    }
-                }
-                for(int i=0;i<16;i++)
-                {
-                    Vector3 dir=Radial(i*2.4f);
-                    Vector3 root=center+dir*.47f-Up*1.22f;
-                    Crystal(root,(dir*(.76f+Hash(i)*.75f)+Up*(1.26f+Hash(i+19)*2.05f))*ice,.34f*ice*shell,i);
-                }
-            }
-            else
-            {
-                float spread=Ease(t/.36f);
-                Ring(foot+Up*.085f,spread*3.52f,.25f,Foam,fade);
-                for(int i=0;i<24;i++)
-                {
-                    Vector3 dir=Radial(i*2.4f);
-                    float s=Ease((t-.13f*Hash(i))/.18f)*fade;
-                    Crystal(foot+dir*(.36f+1.85f*Hash(i)),(dir*1.15f+Up*(.65f+1.62f*Hash(-i)))*s,.28f*s,i);
-                }
-                for(int i=0;i<61;i++)
-                {
-                    Vector3 dir=Radial(i*2.4f);
-                    Vector3 p=center+dir*(.71f+t*(2f+Hash(i)*5f))+Up*t*(Hash(i+31)*7f-8f*t);
-                    Crystal(p,(dir*Mathf.Cos(i+t*15)+Up*Mathf.Sin(i+t*15))*.48f*fade,.089f*fade,i);
-                }
-            }
-            Illuminate(center,Foam,(3f+ice*2f)*fade,6f);
-        }
-
         // Irregular, flat-topped chips can tumble as a whole on their way into the core.
         void Slab(Vector3 center, Vector3 size, Quaternion turn, int seed, Color tint)
         {
@@ -206,12 +104,75 @@ namespace Emberstep
             }
         }
 
+        // Two shells grow around the captive. Each plate has its own broken rim, depth and inward face.
+        void Geode(Vector3 core, float age, float t, float fall)
+        {
+            float gather=Ease((age-.54f)/.83f);
+            float radius=2.04f*gather*(1-Ease(t/.105f));
+            if(radius<.02f) return;
+            float split=(.49f+.56f*Ease((age-1.2f)/.56f))*(1-Ease(fall*2.7f));
+            Quaternion tilt=Quaternion.AngleAxis(-17f,transform.forward);
+            for(int side=-1;side<=1;side+=2)
+            {
+                Vector3 pole=tilt*Up*side;
+                Vector3 half=core+pole*split;
+                float azimuth=age*side*.57f;
+                for(int row=0;row<5;row++)
+                {
+                    int columns=17-row*3;
+                    for(int j=0;j<columns;j++)
+                    {
+                        int seed=row*53+j+side*198;
+                        float rad=radius*(.89f+Hash(seed)*.229f);
+                        float a=azimuth+row*.71f+j*6.283185f/columns;
+                        float b=a+6.283185f/columns;
+                        float lo=row*.314159f,hi=lo+.314159f;
+                        // Let neighbouring columns share their fault line without forming a regular grid.
+                        float slant=(Hash(seed)-.5f)*.21f;
+                        float next=(Hash(seed-j+(j+1)%columns)-.5f)*.21f;
+                        Vector3 l=tilt*Radial(a-slant)*Mathf.Cos(lo)+pole*(Mathf.Sin(lo)+slant*.65f);
+                        Vector3 r=tilt*Radial(b-next)*Mathf.Cos(lo)+pole*(Mathf.Sin(lo)+next*.65f);
+                        Vector3 u=tilt*Radial(a+slant)*Mathf.Cos(hi)+pole*(Mathf.Sin(hi)-slant*.65f);
+                        Vector3 v=tilt*Radial(b+next)*Mathf.Cos(hi)+pole*(Mathf.Sin(hi)-next*.65f);
+                        Vector3 bottom=half+(l+r)*(.5f*rad), top=half+(u+v)*(.5f*rad);
+                        Vector3 edge=(l-r)*(.483f*rad), rim=(u-v)*(.483f*rad);
+                        Color stone=Color.Lerp(Basalt,Shale,Hash(seed+43))*.88f;
+                        Pair(true,half+(bottom-half)*.75f,edge*.75f,0,11,seed,stone*.5f,1);
+                        Pair(false,bottom,edge,.09f,11,seed,stone,1);
+                        Pair(false,top,rim,.92f,11,seed,stone,1);
+                        Pair(false,half+(top-half)*.75f,rim*.75f,1,11,seed,stone,1);
+                        if(row!=0) continue;
+                        Pair(true,bottom,edge,0,11,seed,stone,1);
+                        Pair(false,half,Vector3.zero,1,11,seed,stone,1);
+                        Streak(bottom+edge,bottom-edge,.109f,Gold,1.06f);
+                    }
+                }
+                // Long, tapering trails trace the orbit of splinters above and below the fault.
+                for(int j=0;j<6;j++)
+                for(int i=0;i<=28;i++)
+                {
+                    float u=i/28f;
+                    Vector3 d=tilt*Radial(azimuth*4+j*1.0472f-side*u*.89f);
+                    Vector3 p=core+d*(radius*(1.23f+j*.087f))+pole*(split*.43f+u*.43f);
+                    Pair(i==0,p,pole*(.068f*radius*(1-u)),u,0,0,Gold,gather*(1-u)*.74f);
+                }
+            }
+            Illuminate(core,Gold,6f*gather,6f);
+        }
+
         void Rift()
         {
             float age=_hero.RitualAge, t=_hero.ImpactAge, fall=_hero.Drop;
             float fade=1f-Ease((t-.46f)/.82f);
             float spread=Ease(age/.56f);
             Vector3 ground=_hero.Epicenter, core=ground+Up*(_hero.Altitude+1f);
+            Geode(core,age,t,fall);
+            float shadow=(2.2f+3.16f*_hero.Lift)*spread;
+            for(int j=0;j<=72;j++)
+            {
+                Vector3 p=Radial(j*.08726646f)*shadow*.5f;
+                Pair(j==0,ground+Up*.026f+p,p,j,10,0,Basalt,fade*.65f);
+            }
             float shelf=_hero.ShelfHeight;
             if (shelf>.005f)
                 Slab(_hero.Anchor+Up*(shelf-1.45f),new Vector3(1.61f,1.45f,1.57f),Quaternion.identity,32,Shale);
@@ -224,13 +185,13 @@ namespace Emberstep
                 {
                     float u=j/14f;
                     Vector3 p=ground+dir*distance*u+tangent*(Hash(i*53+j)-.5f)*.48f+Up*.035f;
-                    Pair(j==0,p,tangent*((.054f+.095f*fall)*(1-u)*fade),u,5,i,Basalt*.23f,1);
+                    Pair(j==0,p,tangent*((.054f+.095f*fall)*(1-u)*fade),u,11,i,Basalt*.23f,1);
                 }
-                float surge=Ease((t-.06f*Hash(i))/.19f);
+                float surge=Ease((t-.12f*Hash(i))/.26f);
                 Vector3 basePoint=ground+dir*(distance*.75f);
                 if ((basePoint-_hero.Anchor).sqrMagnitude<2.3f) continue;
-                float tall=(.42f*spread+surge*(.6f+Hash(i)*1.48f))*fade;
-                Quaternion angle=Quaternion.LookRotation(dir)*Quaternion.Euler(-26f*fade,0f,10f*fade);
+                float tall=(.42f*spread+surge*(.96f+Hash(i)*2.31f))*fade;
+                Quaternion angle=Quaternion.LookRotation(dir)*Quaternion.Euler((12f+surge*23f)*fade,0f,10f*fade);
                 Slab(basePoint-Up*.46f,new Vector3(1f,tall+.21f,1.26f)*fade,angle,i,Shale);
             }
             // Thin, tilted bands of debris tighten toward the split between the two halves.
@@ -257,7 +218,7 @@ namespace Emberstep
             for(int i=0;i<86;i++)
             {
                 Vector3 dir=Radial(i*2.39996f);
-                float r=.14f+Hash(i+138)*.45f;
+                float r=.19f+Hash(i+138)*.43f;
                 float lag=Hash(i)*.56f;
                 float arc=Ease((age-.13f-lag)/(.93f-lag*.48f));
                 bool wall = _hero.AbsorbedWall && i < 18;
@@ -277,15 +238,32 @@ namespace Emberstep
                 p+=Quaternion.AngleAxis(orbit*57.296f,Up)*shell*(arc*(1.49f+.48f*Hash(i)));
                 p+=Vector3.Cross(dir,Up)*(Mathf.Sin(arc*Mathf.PI)*1.65f);
                 p+=Up*(Mathf.Sign(y)*arc*(.38f+.52f*fall));
+                if (t<0f) r*=1f-.48f*Ease((age-.68f)/.63f);
                 if (t>=0f)
                 {
                     Vector3 debris=ground+dir*(.65f+Ease(t/.72f)*(1.25f+Hash(i+32)*4.42f));
                     debris+=Up*(Mathf.Max(-r, .68f+t*(Hash(i)*8f-10f*t))-.45f*(1f-fade));
                     p=Vector3.Lerp(p,debris,Ease(t/.11f));
-                    r*=.78f*fade;
+                    r*=Mathf.Lerp(.52f,.79f,Ease(t/.13f))*fade;
                 }
                 float spin=(age+Mathf.Max(0,t)*2f)*(68f+Hash(i)*120f);
                 Slab(p,new Vector3(r,r*.79f,r*1.21f),Quaternion.Euler(spin,i*91f,spin*.7f),i,i%3==0?Basalt:Shale);
+            }
+            if(t>=0f)
+            {
+                float front=Ease(t/.58f);
+                Ring(ground+Up*.12f,front*8.4f,.53f*(1-front),Gold,1-front);
+                for(int i=0;i<84;i++)
+                {
+                    Vector3 d=Radial(i*2.4f);
+                    Vector3 velocity=d*(2.1f+Hash(i)*8.48f)+Up*(2.73f+Hash(89+i)*9.3f);
+                    Vector3 p=ground+d*1.17f+Up*.41f+velocity*t-Up*(11.86f*t*t);
+                    if(p.y<ground.y) continue;
+                    float r=.047f+Hash(48+i)*.105f;
+                    Slab(p,new Vector3(r,r*1.38f,r),Quaternion.Euler(i,t*423,i*32f),i,Basalt);
+                    Streak(p-(velocity-Up*23.72f*t)*.081f,p,.049f,Gold,1-front);
+                }
+                Illuminate(ground+Up*1.43f,Gold,9.2f*(1-front),8.3f);
             }
             // Dust rolls along the ground outside the stone crown.
             if (t>=0f)

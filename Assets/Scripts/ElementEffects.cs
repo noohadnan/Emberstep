@@ -99,7 +99,7 @@ namespace Emberstep
             if (_hero.Channeling)
             {
                 if (_hero.Quake) Rift();
-                else Bloom();
+                else TidalBreak();
             }
             if (rush) Flash(_hero.FlashAge - _hero.FlashCharge);
             _mesh.Clear();
@@ -137,7 +137,7 @@ namespace Emberstep
             color.a = opacity;
             _tints.Add(color); _tints.Add(color);
             if (first) return;
-            var triangles = mode >= 3 && mode < 6 ? _rock : _faces;
+            var triangles = (mode >= 3 && mode < 6) || mode == 7 || mode == 9 || mode == 11 ? _rock : _faces;
             triangles.Add(n-2); triangles.Add(n); triangles.Add(n-1);
             triangles.Add(n-1); triangles.Add(n); triangles.Add(n+1);
         }

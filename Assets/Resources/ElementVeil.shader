@@ -49,6 +49,61 @@ Shader "Emberstep/ElementVeil"
                     float glow = exp2(-d*6.8) * (1-d);
                     return half4((i.color.rgb * glow * 1.8 + half3(1.6,1.8,2.0) * core)*opacity, core*opacity);
                 }
+                if (mode > 10.5)
+                {
+                    float3 n=normalize(cross(ddx(i.world),ddy(i.world)));
+                    float2 plane=i.world.xz*1.7 + i.world.y*float2(.38,1.21);
+                    float bands=noise(plane*3)+noise(plane*14)*.37;
+                    float light=.26+.74*abs(dot(n,normalize(float3(.37,.85,.4))));
+                    float2 uv=float2(i.uv.y,i.uv.x);
+                    float edge=min(1-abs(uv.x),2*min(uv.y,1-uv.y));
+                    float seam=1-smoothstep(.012,.115,edge+.048*(bands-.65));
+                    float hairline=1-smoothstep(.0,.045,abs(noise(plane*1.7)-.5)+.053*bands);
+                    float3 color=i.color.rgb*(.37+.89*bands)*light;
+                    color+=float3(1.52,.77,.15)*(seam*.69+hairline*.98)*(.44+.58*bands);
+                    return half4(color,1);
+                }
+                if (mode > 9.5)
+                {
+                    float shade=opacity*(1-smoothstep(-.51,1,i.uv.y));
+                    return half4(.016*shade,.012*shade,.026*shade,shade);
+                }
+                if (mode > 7.5 && mode < 8.5)
+                {
+                    float a = opacity * (1-smoothstep(.45,1,d));
+                    return half4(lerp(half3(.22,.69,.91),half3(.95,1.18,1.29),i.uv.x)*a,a);
+                }
+                if (mode > 6.5)
+                {
+                    bool wave = mode > 8.5;
+                    float2 flow = wave ? float2(i.uv.y*13, i.uv.x*7-t*2.7) : float2(i.uv.x*3,i.uv.y*8-t*5);
+                    float eddy = noise(flow*.89);
+                    float ripple = noise(flow*float2(3.9,1.14)+eddy*3.5);
+                    float bubbles = noise(flow*float2(14,8)+ripple*3.3);
+                    float3 n = normalize(cross(ddx(i.world),ddy(i.world)));
+                    float3 eye = normalize(_WorldSpaceCameraPos-i.world);
+                    float rim = pow(1-saturate(abs(dot(n,eye))),2);
+                    float fresnel = saturate(.22+rim*.66+abs(n.y)*.39+(ripple-.5)*.29);
+                    float crest = wave ? saturate(1-abs(i.uv.x-.60)*4.1) : .16;
+                    float foam = smoothstep(.74,1.04,crest*.76+ripple*.39+bubbles*.28+rim*.18);
+                    if (wave) foam=max(foam,(1-smoothstep(.02,.12,i.uv.x))*(.56+.44*ripple));
+                    float glint = smoothstep(.74,.96,ripple+.15*bubbles) * smoothstep(.26,.66,eddy);
+                    float3 water = lerp(float3(.001,.036,.18),float3(.003,.32,.64),fresnel);
+                    water = lerp(water,float3(.016,.72,.76),saturate(.46*crest+.53*eddy*eddy+rim*.36));
+                    water += float3(.06,.39,.58)*pow(saturate(1-abs(ripple-.48)*6),4)*eddy;
+                    water = lerp(water,float3(.82,1.12,1.24),saturate(foam+glint+rim*rim*.59));
+                    float alpha=opacity*(.93+.07*foam);
+                    if (wave)
+                    {
+                        float shore=min(i.uv.y,1-i.uv.y);
+                        float bank=min(i.uv.x,1-i.uv.x);
+                        float taper=smoothstep(.0,.081,min(shore,bank)+.051*(bubbles-.63));
+                        clip(taper*opacity-.055);
+                        alpha*=taper;
+                        water=lerp(water,float3(.84,1.14,1.25),.63*(1-taper));
+                    }
+                    return half4(water*alpha,alpha);
+                }
                 if (mode > 5.5)
                 {
                     float cloud = noise(i.uv.xy*3 + i.uv.w - t*.9);

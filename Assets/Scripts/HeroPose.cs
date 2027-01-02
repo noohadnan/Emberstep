@@ -485,8 +485,8 @@ namespace Emberstep
             float spread = Mathf.Sin(p.Lift * Mathf.PI) + p.Crown * .17f * Mathf.Sin(sweep);
             Vector3 reach = p.Quake
                 ? new Vector3(side * (.16f + spread * .38f), -.48f + 1.1f * p.Lift, .37f - .18f * p.Lift)
-                : new Vector3(side * (.14f + Mathf.Cos(sweep) * .31f), side * Mathf.Sin(sweep) * .36f + p.Lift * .19f, .46f);
-            Vector3 finish = p.Quake ? new Vector3(side * .15f, -.54f, .36f) : new Vector3(side * .50f, -.08f, .32f);
+                : new Vector3(side * (.03f + spread * .46f), -.34f + p.Lift*.96f + side*.07f*Mathf.Sin(sweep), .36f);
+            Vector3 finish = p.Quake ? new Vector3(side * .15f, -.54f, .36f) : new Vector3(side * .09f, -.13f, .66f);
             ReachHand(arm, Vector3.Lerp(reach, finish, Mathf.Sqrt(p.Drop)), w, side);
         }
 

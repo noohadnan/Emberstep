@@ -16,7 +16,7 @@ namespace Emberstep
         readonly List<Catch> _caught = new();
         readonly Move _collapse = new Move { Heavy = true, Armored = true, Unblockable = true };
         float _releaseAt;
-        bool _struck, _command, _crest;
+        bool _struck, _command, _falling;
         BoxCollider _shelf;
 
         internal bool Channeling { get; private set; }
@@ -28,10 +28,16 @@ namespace Emberstep
         internal float Crown => Mathf.SmoothStep(0f, 1f, (RitualAge - .81f) / .49f);
         internal float Drop => Mathf.Pow(Mathf.Clamp01((RitualAge - _releaseAt) / FallTime), 2f);
         internal float ImpactAge => RitualAge - _releaseAt - FallTime;
-        internal float Altitude => (Quake ? 5.45f : 2.54f) * Lift * (1f - Drop);
+        internal float Altitude => (Quake ? 5.45f : 1.92f) * Lift * (1f - Drop);
+        internal float WaveSpan => 1.4f + 4.86f * Lift;
+        internal Vector3 WaveFront => Vector3.Lerp(Anchor, Epicenter, Mathf.SmoothStep(0, 1, (RitualAge-.11f)/1.21f))
+            + transform.forward * (Drop * _runout);
+        float _runout;
+        Vector3 _lastFront;
+        Transform _primed;
         internal float ShelfHeight => 1.13f * Lift * (1f - Mathf.SmoothStep(0f, 1f, ImpactAge / 1.28f));
         internal bool PromptDrop => Channeling && !_command && RitualAge > .84f && RitualAge < _releaseAt;
-        float FallTime => Quake ? .38f : .24f;
+        float FallTime => Quake ? .42f : .45f;
 
         void CommandDrop()
         {
@@ -65,36 +71,48 @@ namespace Emberstep
                 WallCenter = _wall.transform.position;
                 _wall.enabled = false;
             }
-            if (mark == null || FlatDistance(mark) > 11f || !HasPath(Chest, mark.position + Vector3.up))
+            if (Quake && (mark == null || FlatDistance(mark) > 11f || !HasPath(Chest, mark.position + Vector3.up)))
             {
                 if (AbsorbedWall) _wall.enabled = true;
                 GameLoop.Instance.Notify(CombatMoment.Denied, Chest);
                 return;
             }
             Anchor = transform.position;
-            Epicenter = mark.position;
-            Epicenter = new Vector3(Epicenter.x, Anchor.y, Epicenter.z);
-            float reach = Quake ? 4.65f : 3.25f;
-            foreach (var target in Targets)
+            if (Quake)
             {
-                if (!CanHit(target) || !(target is TrainingDummy3D || target is Duelist3D)) continue;
-                if (target is Duelist3D d && (d.Invulnerable || d.Captured != null)) continue;
-                Vector3 start = target.Body.position;
-                if ((start - Epicenter).sqrMagnitude > reach * reach ||
-                    !HasPath(Epicenter + Vector3.up, start + Vector3.up) || !HasPath(Chest, start + Vector3.up)) continue;
-                _caught.Add(new Catch { Target = target, Start = start, Frozen = Frozen && target == _snare });
+                Epicenter = new Vector3(mark.position.x, Anchor.y, mark.position.z);
+                foreach (var target in Targets)
+                {
+                    if (!CanCatch(target)) continue;
+                    Vector3 start = target.Body.position;
+                    if ((start - Epicenter).sqrMagnitude > 4.65f * 4.65f ||
+                        !HasPath(Epicenter + Vector3.up, start + Vector3.up) || !HasPath(Chest, start + Vector3.up)) continue;
+                    _caught.Add(new Catch { Target = target, Start = start });
+                }
+                if (_caught.Count == 0)
+                {
+                    if (AbsorbedWall) _wall.enabled = true;
+                    GameLoop.Instance.Notify(CombatMoment.Denied, Chest);
+                    return;
+                }
+                ReleaseBinding();
+                foreach (var c in _caught)
+                    if (c.Target is Duelist3D foe) foe.BindElement();
             }
-            if (_caught.Count == 0)
+            else
             {
-                if (AbsorbedWall) _wall.enabled = true;
-                GameLoop.Instance.Notify(CombatMoment.Denied, Chest);
-                return;
+                Vector3 dir = mark == null ? AimElement(11f) : Vector3.ProjectOnPlane(mark.position-Anchor,Vector3.up).normalized;
+                if (dir.sqrMagnitude < .5f) dir = transform.forward;
+                float clear = OpenDistance(Anchor + Vector3.up, dir, 14f, .26f);
+                if (clear < .75f) { GameLoop.Instance.Notify(CombatMoment.Denied, Chest); return; }
+                float reach = Mathf.Min(clear, mark == null ? 11f : Mathf.Clamp(FlatDistance(mark), 3.5f, 11f));
+                Epicenter = Anchor + dir * reach;
+                _runout = Mathf.Min(3f, clear-reach);
+                _lastFront = Anchor;
+                _primed = Frozen ? Snared : null;
             }
             if (AbsorbedWall) CastAge = CastLife;
 
-            ReleaseBinding();
-            foreach (var c in _caught)
-                if (c.Target is Duelist3D foe) foe.BindElement();
             Interrupt();
             EndAction();
             Blade.Cancel();
@@ -106,8 +124,8 @@ namespace Emberstep
             ShowBlades(false);
             Invulnerable = Channeling = true;
             RitualAge = 0f;
-            _releaseAt = 2.09f;
-            _struck = _command = _crest = false;
+            _releaseAt = Quake ? 2.09f : 1.72f;
+            _struck = _command = _falling = false;
             if (Quake && _shelf == null)
             {
                 _shelf = new GameObject("Fault shelf").AddComponent<BoxCollider>();
@@ -115,7 +133,40 @@ namespace Emberstep
                 _shelf.enabled = false;
             }
             GameLoop.Instance.Notify(Quake ? CombatMoment.Faultline : CombatMoment.Tidefall, Chest);
-            AudioSynthManager.Instance?.PlayElement(Nature);
+        }
+
+        bool CanCatch(IStrikeTarget target) => CanHit(target) && (target is TrainingDummy3D ||
+            target is Duelist3D d && !d.Invulnerable && d.Captured == null);
+
+        // Sweep the actual breaking front, so late arrivals can be caught and targets can leave its path.
+        void SweepTide()
+        {
+            Vector3 front = WaveFront;
+            Vector3 right = transform.right, forward = transform.forward;
+            foreach (var target in Targets)
+            {
+                if (!CanCatch(target) || Carried(target)) continue;
+                Vector3 start = target.Body.position;
+                float across = Vector3.Dot(start - front, right);
+                float along = Vector3.Dot(start - front, forward);
+                if (Mathf.Abs(across) > WaveSpan || Mathf.Abs(start.y-Anchor.y) > 2.6f ||
+                    along > 1.12f || Vector3.Dot(start-_lastFront,forward) < -.68f ||
+                    Vector3.Dot(start-Anchor,forward) < 0f || !HasPath(Chest,start+Vector3.up)) continue;
+                _caught.Add(new Catch { Target = target, Start = start, Frozen = target.Body == _primed });
+                if (_snare == target) ReleaseBinding();
+                if (target is Duelist3D foe) foe.BindElement();
+                FeelAndVfxManager.Instance?.PlayLandPuff(start);
+            }
+            _lastFront = front;
+        }
+
+        Vector3 RideTide(Vector3 start)
+        {
+            Vector3 gap = WaveFront - start;
+            float swept = Vector3.Dot(gap, transform.forward);
+            float pickup = Mathf.SmoothStep(0, 1, (swept + 1.12f) / 1.37f);
+            float push = Mathf.Max(0, swept + .74f) * pickup;
+            return start + transform.forward * push + Vector3.up * (Altitude * pickup);
         }
 
         void TickRitual()
@@ -130,25 +181,27 @@ namespace Emberstep
                 _shelf.transform.position = Anchor + Vector3.up * (height - .66f);
                 _shelf.enabled = true;
             }
-            if (!_crest && RitualAge >= 1.06f && Drop <= 0f)
+            if (!_falling && Drop > 0f)
             {
-                _crest = true;
-                if (Quake) AudioSynthManager.Instance?.PlayHeavyWindup();
-                else AudioSynthManager.Instance?.PlayIce();
-            }
-            if (!Quake && !_struck && Drop > 0f && _crest)
-            {
-                _crest = false;
-                AudioSynthManager.Instance?.PlayIce();
+                _falling = true;
+                if (Quake) AudioSynthManager.Instance?.PlayTerrain(ElementAudio.Cue.Fall, .78f);
             }
             if (!_struck)
             {
+                if (!Quake && RitualAge > .17f) SweepTide();
                 foreach (var c in _caught)
                 {
                     if (!c.Target.CanBeStruck) continue;
+                    if (!Quake)
+                    {
+                        Vector3 ride = RideTide(c.Start);
+                        if (c.Target is Duelist3D surfer) surfer.Carry(ride);
+                        else c.Target.Body.position = new Vector3(c.Start.x,ride.y,c.Start.z);
+                        continue;
+                    }
                     Vector3 offset = c.Start - Epicenter;
                     offset.y = 0f;
-                    Vector3 spin = Quaternion.AngleAxis((Quake ? 78f : -172f) * Lift, Vector3.up) * offset;
+                    Vector3 spin = Quaternion.AngleAxis(78f * Lift, Vector3.up) * offset;
                     Vector3 goal = Epicenter + Vector3.Lerp(offset, spin * .28f, Lift) + Vector3.up * Altitude;
                     if (c.Target is Duelist3D foe) foe.Carry(goal);
                     else
@@ -161,12 +214,12 @@ namespace Emberstep
                 if (ImpactAge >= 0f)
                 {
                     _struck = true;
+                    bool connected = _caught.Count > 0;
                     ReleaseCaught(true);
                     if (Quake) Guard = maxGuard;
-                    else Health = Mathf.Min(maxHealth, Health + 22f);
+                    else if (connected) Health = Mathf.Min(maxHealth, Health + 22f);
                     FeelAndVfxManager.Instance?.RitualImpact(Quake);
-                    if (Quake) AudioSynthManager.Instance?.PlayHeavyGroundImpact();
-                    else AudioSynthManager.Instance?.PlayIce();
+                    AudioSynthManager.Instance?.PlayTerrain(Quake ? ElementAudio.Cue.Collision : ElementAudio.Cue.Break);
                 }
             }
             if (ImpactAge < (Quake ? 1.28f : .81f)) return;
@@ -191,7 +244,9 @@ namespace Emberstep
                 else c.Target.Body.position = c.Start;
                 if (!hit || !c.Target.CanBeStruck) continue;
                 _collapse.Damage = (Quake ? (AbsorbedWall ? 116 : 96) : 84) + (_command ? 14 : 0) + (!Quake && c.Frozen ? 20 : 0);
-                Land(_collapse, c.Target, c.Target.Body.position + Vector3.up * .65f, Vector3.down);
+                var result = Land(_collapse, c.Target, c.Target.Body.position + Vector3.up * .65f, Vector3.down);
+                if (!Quake && result == StrikeResult.Hit && c.Target is Duelist3D soaked)
+                    soaked.Shove(transform.forward, 10f);
             }
             _caught.Clear();
         }
