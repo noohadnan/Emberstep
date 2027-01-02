@@ -64,6 +64,7 @@ namespace Emberstep
 
         void Awake()
         {
+            StrikeProp.Prepare(GameObject.Find("Arena_CircularCourtyard/Environment/Props"));
             CreateAmbientLeaves();
             CreateSkyBirds();
             CreateForgeAmbience();
@@ -129,7 +130,8 @@ namespace Emberstep
                     }
                     w.root.rotation = Quaternion.Slerp(w.root.rotation, Quaternion.LookRotation(dir), 1f - Mathf.Exp(-4.5f * dt));
                 }
-                w.pace = Mathf.MoveTowards(w.pace, want, dt * 2.4f);
+                bool startled = w.body != null && w.body.Startled;
+                w.pace = Mathf.MoveTowards(w.pace, startled ? 0f : want, dt * (startled ? 9f : 2.4f));
                 if (dist > 0.01f) w.root.position = pos + way / dist * Mathf.Min(dist, w.pace * dt);
                 if (w.body != null) w.body.Pace = w.pace;
             }

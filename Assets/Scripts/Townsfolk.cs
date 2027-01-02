@@ -36,6 +36,19 @@ namespace Emberstep
         float _clock, _stride, _walking, _owed;
         int _turn;
         bool _posed;
+        float _startled;
+        Vector3 _lean;
+
+        /// <summary>Duck away from passing steel, without participating in combat or scoring.</summary>
+        internal void Flinch(Vector3 source)
+        {
+            Vector3 away = transform.InverseTransformDirection(transform.position - source);
+            away.y = 0f;
+            _lean = away.normalized;
+            _startled = 0.8f;
+        }
+
+        public bool Startled => _startled > 0.25f;
 
         void Awake()
         {
@@ -69,7 +82,7 @@ namespace Emberstep
             if (cam == null || _owed <= 0f) return;
             float away = (cam.transform.position - transform.position).sqrMagnitude;
             int every = away < Near * Near ? 1 : away < Far * Far ? 2 : 5;
-            if (_posed && ((Time.frameCount + _turn) % every != 0 || !Seen())) return;
+            if (_posed && _startled <= 0f && ((Time.frameCount + _turn) % every != 0 || !Seen())) return;
             _posed = true; // everyone is posed once straight away, so nobody is ever met in the rest pose
             float dt = Mathf.Min(_owed, 0.25f);
             _owed = 0f;
@@ -85,6 +98,19 @@ namespace Emberstep
                 _pose.Blend(_step, Mathf.SmoothStep(0f, 1f, _walking));
             }
             if (curious && away < Near * Near) Glance(dt);
+            if (_startled > 0f)
+            {
+                _startled = Mathf.Max(0f, _startled - dt);
+                float w = Mathf.SmoothStep(0f, 1f, (0.8f - _startled) / 0.10f) * Mathf.SmoothStep(0f, 1f, _startled / 0.56f);
+                Vector3 bend = new Vector3(13f + _lean.z * 16f, -_lean.x * 18f, -_lean.x * 19f);
+                for (int i = 1; i <= Head; i++)
+                    _pose.Turn[i] = Quaternion.Euler(bend * (w * i / Head)) * _pose.Turn[i];
+                if (holds == Prop.None)
+                {
+                    _pose.Turn[LeftArm] = Quaternion.Euler(-34f * w, 0f, -15f * w) * _pose.Turn[LeftArm];
+                    _pose.Turn[RightArm] = Quaternion.Euler(-34f * w, 0f, 15f * w) * _pose.Turn[RightArm];
+                }
+            }
             if (holds == Prop.Staff) HoldStaff();
             else if (holds == Prop.Broom) HoldBroom();
             else if (holds == Prop.Crate) HoldCrate();
